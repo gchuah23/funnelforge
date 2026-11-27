@@ -650,6 +650,7 @@ app.get('/f/:slug/:step', (req, res) => renderStep(req, res, req.params.slug, re
 
 // ---------- static ----------
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', setHeaders: r => r.setHeader('X-Content-Type-Options', 'nosniff') }));
+app.use('/samples', express.static(path.join(__dirname, 'public/samples'), { maxAge: '7d' }));
 app.use('/shared', express.static(path.join(__dirname, 'public/shared')));
 app.use('/runtime', express.static(path.join(__dirname, 'public/runtime')));
 app.use('/admin', express.static(path.join(__dirname, 'public/admin')));

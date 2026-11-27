@@ -156,10 +156,11 @@
     },
     video: {
       label: 'Video', icon: '▶', group: 'Media',
-      defaults: { url: '', caption: '' },
+      defaults: { url: '', caption: '', poster: '' },
       style: { align: 'center', padY: 24, width: 'normal' },
       fields: [
         { key: 'url', label: 'YouTube, Vimeo, Loom or .mp4 URL', kind: 'text' },
+        { key: 'poster', label: 'Cover image (for .mp4 videos)', kind: 'image' },
         { key: 'caption', label: 'Caption', kind: 'text' }
       ]
     },
@@ -451,6 +452,7 @@
     '.fr-bar-label{font-size:13px;font-weight:700;color:var(--mu);margin-bottom:8px;letter-spacing:.04em}',
     '.fr-quiz-step{display:none}.fr-quiz-step.on{display:block;animation:frIn .3s}',
     '@keyframes frIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
+    '.fr-vposter{background:radial-gradient(circle at 30% 30%,#3b3f4a,#111318 70%) center/cover;display:flex}.fr-vposter i{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;background:var(--p);color:#fff;font-style:normal;font-size:30px;display:grid;place-items:center;padding-left:6px;box-sizing:border-box;box-shadow:0 0 0 12px rgba(255,255,255,.12)}.fr-vposter span{position:absolute;left:0;right:0;bottom:16px;text-align:center;color:rgba(255,255,255,.7);font-size:13px}',
     '.fr-video{position:relative;padding-top:56.25%;border-radius:var(--r);overflow:hidden;background:#000;box-shadow:0 24px 48px -20px rgba(0,0,0,.4)}.fr-video iframe,.fr-video video{position:absolute;inset:0;width:100%;height:100%;border:0}',
     '.fr-caption{font-size:14px;color:var(--mu);margin-top:10px}',
     '.fr-cd{display:inline-flex;gap:10px}.fr-cd>div{background:var(--tx);color:var(--bg);border-radius:var(--r);padding:12px 14px;min-width:72px}.fr-cd b{display:block;font-size:30px;line-height:1;font-variant-numeric:tabular-nums}.fr-cd span{font-size:11px;text-transform:uppercase;letter-spacing:.1em;opacity:.75}',
@@ -492,13 +494,13 @@
     return '<a class="fr-btn ' + (cls || '') + '" href="' + esc(actionHref(action, ctx)) + '" data-track="click"' + (action && action.type === 'path' ? ' data-path="' + pathIndexOf(action) + '"' : '') + '>' + esc(text) + '</a>';
   }
   function initials(n) { return String(n || '?').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase(); }
-  function videoEmbed(url) {
+  function videoEmbed(url, poster) {
     url = String(url || '');
     var m;
     if ((m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/))) return '<iframe src="https://www.youtube.com/embed/' + m[1] + '?rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>';
     if ((m = url.match(/vimeo\.com\/(\d+)/))) return '<iframe src="https://player.vimeo.com/video/' + m[1] + '" allow="autoplay; fullscreen" allowfullscreen></iframe>';
     if ((m = url.match(/loom\.com\/share\/(\w+)/))) return '<iframe src="https://www.loom.com/embed/' + m[1] + '" allowfullscreen></iframe>';
-    if (url) return '<video src="' + esc(safeUrl(url)) + '" controls playsinline></video>';
+    if (url) return '<video src="' + esc(safeUrl(url)) + '"' + (poster ? ' poster="' + esc(safeUrl(poster)) + '"' : '') + ' controls playsinline></video>';
     return '';
   }
   function parseOptions(s) {
@@ -575,9 +577,11 @@
         return '<div data-min="' + (+r.min || 0) + '"' + (i === 0 ? '' : ' hidden') + '><div class="fr-eyebrow">Your result</div><h2 class="fr-qr-t">' + esc(r.title) + '</h2><p class="fr-sub">' + rich(r.text) + '</p></div>';
       }).join('') + '</div>';
     },
-    video: function (p) {
-      var e = videoEmbed(p.url);
-      return (e ? '<div class="fr-video">' + e + '</div>' : '<div class="fr-ph">Add a video URL</div>') + (p.caption ? '<div class="fr-caption">' + esc(p.caption) + '</div>' : '');
+    video: function (p, ctx) {
+      var e = videoEmbed(p.url, p.poster);
+      // no URL yet: a play-button poster while editing, nothing on the live page
+      if (!e && ctx.mode !== 'edit') return '';
+      return (e ? '<div class="fr-video">' + e + '</div>' : '<div class="fr-video fr-vposter"' + (p.poster ? ' style="background-image:url(' + esc(safeUrl(p.poster)) + ')"' : '') + '><i>▶</i><span>Add a video URL</span></div>') + (p.caption ? '<div class="fr-caption">' + esc(p.caption) + '</div>' : '');
     },
     countdown: function (p, ctx, b) {
       var u = function (n, l) { return '<div><b data-u="' + n + '">00</b><span>' + l + '</span></div>'; };
