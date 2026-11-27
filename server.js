@@ -208,7 +208,7 @@ api.post('/funnels/:id/duplicate', wrap((req, res) => {
 api.get('/funnels/:id/export', wrap((req, res) => {
   const f = loadFunnel(+req.params.id);
   const data = { funnelforge: 1, exportedAt: now(), funnel: { name: f.name, format: f.format, theme: f.theme, head_code: f.head_code, body_code: f.body_code },
-    steps: f.steps.map(s => ({ name: s.name, slug: s.slug, type: s.type, blocks: s.blocks, settings: s.settings })) };
+    steps: f.steps.map(s => ({ name: s.name, slug: s.slug, type: s.type, blocks: inlineUploads(s.blocks), settings: s.settings })) };
   res.setHeader('Content-Disposition', `attachment; filename="${f.slug}.funnel.json"`);
   res.json(data);
 }));
@@ -216,6 +216,41 @@ api.post('/funnels/import', wrap((req, res) => {
   const d = (req.body || {}).data || req.body || {};
   res.json({ funnel: loadFunnel(importFunnelData(d, (req.body || {}).name)) });
 }));
+// Funnel files carry their uploaded pictures: export inlines /uploads images as data URLs (up to ~9 MB in total),
+// import turns data-URL images back into files in the uploads folder.
+const IMG_MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+function mapStrings(v, fn) {
+  if (typeof v === 'string') return fn(v);
+  if (Array.isArray(v)) return v.map(x => mapStrings(x, fn));
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = mapStrings(v[k], fn); return o; }
+  return v;
+}
+function inlineUploads(blocks) {
+  let budget = 9 * 1024 * 1024;
+  return mapStrings(blocks, str => {
+    const m = str.match(/^\/uploads\/([\w-]+\.(png|jpg|gif|webp))$/);
+    if (!m) return str;
+    const fp = path.join(UPLOAD_DIR, m[1]);
+    if (!fs.existsSync(fp)) return str;
+    const buf = fs.readFileSync(fp);
+    if (buf.length > budget) return str;
+    budget -= buf.length;
+    return 'data:' + EXT_MIME[m[2]] + ';base64,' + buf.toString('base64');
+  });
+}
+function extractDataImages(blocks) {
+  return mapStrings(blocks, str => {
+    const m = str.length > 30 && str.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) return str;
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return '';
+    const file = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20) + '.' + IMG_MIME[m[1]];
+    const fp = path.join(UPLOAD_DIR, file);
+    if (!fs.existsSync(fp)) fs.writeFileSync(fp, buf);
+    return '/uploads/' + file;
+  });
+}
 function importFunnelData(d, nameOverride) {
   if (!d || !d.funnel || !Array.isArray(d.steps) || !d.steps.length) throw new HttpError(400, 'This is not a FunnelForge funnel file');
   const fname = String(nameOverride || d.funnel.name || 'Imported funnel').slice(0, 120);
@@ -229,7 +264,7 @@ function importFunnelData(d, nameOverride) {
       let slug = slugify(s.slug || s.name || 'page-' + (i + 1)) || 'page-' + (i + 1);
       while (seen.has(slug)) slug += '-' + (i + 1);
       seen.add(slug);
-      const blocks = (Array.isArray(s.blocks) ? s.blocks : []).filter(b => b && Render.BLOCKS[b.type]).map(b => ({ id: Render.uid(), type: b.type, props: b.props || {}, style: b.style || {} }));
+      const blocks = (Array.isArray(s.blocks) ? s.blocks : []).filter(b => b && Render.BLOCKS[b.type]).map(b => ({ id: Render.uid(), type: b.type, props: extractDataImages(b.props || {}), style: b.style || {} }));
       const settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
       if (Array.isArray(s.paths) && !Array.isArray(settings.paths)) settings.paths = s.paths;
       run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',

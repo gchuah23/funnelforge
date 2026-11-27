@@ -662,7 +662,7 @@
     var s = Object.assign({}, def.style, b.style || {});
     var p = Object.assign({}, def.defaults, b.props || {});
     var css = 'padding:' + (parseInt(s.padY, 10) || 0) + 'px 0;';
-    if (s.bg) css += 'background:' + s.bg + ';';
+    if (s.bg) css += 'background:' + s.bg + ';--bg:' + s.bg + ';';
     if (s.textColor) css += 'color:' + s.textColor + ';--tx:' + s.textColor + ';--mu:color-mix(in srgb,' + s.textColor + ' 72%,transparent);';
     var cls = 'frb frb-' + b.type + (s.hideMobile ? ' hide-m' : '') + (s.hideDesktop ? ' hide-d' : '');
     var attrs = ctx.mode === 'edit' ? ' data-block-id="' + esc(b.id) + '"' : ' id="' + esc(b.id) + '"';

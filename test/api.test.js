@@ -119,6 +119,15 @@ test('webinar journey: room routing, schedule, styles, export and import', async
   assert.equal(imp.body.funnel.steps[0].settings.paths[0].target, null, 'dangling path dropped');
   assert.equal(imp.body.funnel.steps.find(s => s.slug === 'live').settings.webinar.mode, 'fixed');
   assert.equal((await call('POST', '/api/funnels/import', { data: { nope: 1 } })).status, 400);
+  // pictures travel inside the funnel file: data URL in → uploaded file → data URL out
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const withPic = { funnelforge: 1, funnel: { name: 'Pics' }, steps: [{ name: 'A', slug: 'a', type: 'custom', blocks: [{ type: 'image', props: { src: png } }] }] };
+  const ip = await call('POST', '/api/funnels/import', { data: withPic });
+  const src = ip.body.funnel.steps[0].blocks[0].props.src;
+  assert.match(src, /^\/uploads\/[0-9a-f]{20}\.png$/);
+  assert.equal((await fetch(base + src)).status, 200);
+  const ex2 = await (await fetch(base + '/api/funnels/' + ip.body.funnel.id + '/export', { headers: { cookie } })).json();
+  assert.equal(ex2.steps[0].blocks[0].props.src, png);
 });
 
 test('AI page writer: settings, validation, and a mocked Claude response becomes a draft funnel', async () => {
