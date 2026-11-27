@@ -1,0 +1,346 @@
+'use strict';
+/*
+ * Funnel formats. Each format is a ready-made multi-step funnel:
+ * steps + blocks + a theme. Creating a funnel from a format deep-copies it
+ * with fresh block ids, so every funnel is fully editable afterwards.
+ */
+const { makeBlock: B } = require('./public/shared/render');
+
+const dark = (bg) => ({ bg, textColor: '#ffffff' });
+
+const FORMATS = [
+  {
+    id: 'lead-magnet', name: 'Lead Magnet', category: 'Lead generation', icon: '🧲',
+    description: 'Give away a free guide, checklist or cheat sheet in exchange for an email.',
+    goal: 'Collect emails', theme: { primary: '#4f46e5', font: 'Inter', headingFont: 'Inter', surface: '#f3f4ff' },
+    steps: () => [
+      { name: 'Opt-in page', slug: 'optin', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE DOWNLOAD', headline: 'The 7-Step Checklist to **Double Your Leads** in 30 Days', subheadline: 'The exact system we use to turn cold traffic into qualified leads, without paid ads.', buttonText: '' }, { padY: 64, bg: '#f3f4ff' }),
+        B('form', { title: 'Where should we send your checklist?', buttonText: 'Send me the free checklist →' }, { bg: '#f3f4ff', padY: 8 }),
+        B('checklist', {}, { padY: 48 }),
+        B('testimonials', {}, { padY: 24 }),
+        B('footer')
+      ] },
+      { name: 'Thank you', slug: 'thank-you', type: 'thankyou', blocks: [
+        B('heading', { text: '🎉 You are in! Check your inbox.', level: 'h1' }, { padY: 64 }),
+        B('text', { text: 'Your checklist is on its way. You can also **download it right now** below.' }),
+        B('button', { text: 'Download the checklist', action: { type: 'url', target: 'https://example.com/checklist.pdf' } }),
+        B('spacer', { height: 32, line: true }),
+        B('heading', { sub: 'WHILE YOU WAIT', text: 'Want us to build your funnel for you?', level: 'h3' }),
+        B('button', { text: 'Book a free strategy call', variant: 'outline', action: { type: 'url', target: 'https://calendly.com' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'webinar', name: 'Webinar Registration', category: 'Events', icon: '🎥',
+    description: 'Registration page, confirmation page with calendar reminder and a replay page with an offer.',
+    goal: 'Register attendees', theme: { primary: '#e11d48', font: 'Poppins', headingFont: 'Poppins', surface: '#fff1f3' },
+    steps: () => [
+      { name: 'Registration', slug: 'register', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE LIVE MASTERCLASS', headline: 'How to Launch a Profitable Online Course in 60 Days', subheadline: 'Join the live training and get the step-by-step roadmap, even if you are starting from zero.', buttonText: 'Save my seat', action: { type: 'url', target: '#register' } }, dark('#111827')),
+        B('countdown', { label: 'Training starts in', mode: 'date', date: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 16), expired: 'The live session has started. Register for the replay!' }, { padY: 32 }),
+        B('checklist', { title: 'In this free training you will learn:', items: 'How to validate your course idea in 48 hours\nThe pricing model that sells on autopilot\nThe launch sequence that filled our last 3 cohorts' }),
+        B('form', { title: 'Reserve your free seat', buttonText: 'Register now →', fields: [
+          { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'Your name' },
+          { name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'you@example.com' }
+        ] }, { padY: 40 }),
+        B('stats'),
+        B('footer')
+      ] },
+      { name: 'Confirmation', slug: 'confirmed', type: 'thankyou', blocks: [
+        B('progress', { label: 'Registration 50% complete', percent: 50 }, { padY: 40 }),
+        B('heading', { text: 'You are registered! One last step…', level: 'h1' }),
+        B('text', { text: 'Add the training to your calendar so you do not miss it. Check your email for the join link.' }),
+        B('button', { text: '📅 Add to Google Calendar', action: { type: 'url', target: 'https://calendar.google.com' } }),
+        B('video', { caption: 'Watch this short message while you wait' }),
+        B('footer')
+      ] },
+      { name: 'Replay & offer', slug: 'replay', type: 'sales', blocks: [
+        B('heading', { sub: 'REPLAY', text: 'Watch the masterclass replay', level: 'h1' }, { padY: 48 }),
+        B('video'),
+        B('countdown', { label: 'Replay and special offer expire in', mode: 'evergreen', minutes: 2880 }),
+        B('pricing'),
+        B('guarantee'),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'sales', name: 'Sales Page', category: 'Sales', icon: '💳',
+    description: 'Long-form sales page, order step and order confirmation. Connect your Stripe or PayPal checkout link.',
+    goal: 'Sell a product', theme: { primary: '#059669', font: 'DM Sans', headingFont: 'DM Sans', surface: '#ecfdf5' },
+    steps: () => [
+      { name: 'Sales page', slug: 'offer', type: 'sales', blocks: [
+        B('hero', { eyebrow: 'NEW PROGRAM', headline: 'Finally, a Simple Way to Get Clients Every Week', subheadline: 'The complete program to attract, convert and keep high-paying clients.', buttonText: 'Yes, I want in!' }, { padY: 80 }),
+        B('video'),
+        B('features', {}, { bg: '#f8fafc' }),
+        B('testimonials'),
+        B('heading', { text: 'Choose your plan', level: 'h2' }, { padY: 40 }),
+        B('pricing'),
+        B('guarantee'),
+        B('faq'),
+        B('button', { text: 'Get instant access →', size: 'xl', sub: 'Secure checkout · Instant access' }, { padY: 40 }),
+        B('footer')
+      ] },
+      { name: 'Order form', slug: 'order', type: 'checkout', blocks: [
+        B('progress', { label: 'Step 2 of 3 · Your details', percent: 66 }, { padY: 32 }),
+        B('heading', { text: 'Complete your order', level: 'h2' }),
+        B('form', { title: '', buttonText: 'Continue to secure payment →', fields: [
+          { name: 'name', label: 'Full name', type: 'text', required: true },
+          { name: 'email', label: 'Email', type: 'email', required: true },
+          { name: 'phone', label: 'Phone', type: 'tel', required: false }
+        ], onSubmit: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' }, privacy: 'Payments are processed securely by Stripe.' }),
+        B('guarantee'),
+        B('footer')
+      ] },
+      { name: 'Order confirmed', slug: 'welcome', type: 'thankyou', blocks: [
+        B('heading', { text: '✅ Order confirmed. Welcome aboard!', level: 'h1' }, { padY: 72 }),
+        B('text', { text: 'Your login details are on their way to your inbox.' }),
+        B('button', { text: 'Go to the members area', action: { type: 'url', target: 'https://example.com/login' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'tripwire', name: 'Tripwire Offer', category: 'Sales', icon: '⚡',
+    description: 'Free opt-in, then an irresistible low-price one-time offer with a timer, then thank you.',
+    goal: 'Convert leads to buyers', theme: { primary: '#f97316', font: 'Montserrat', headingFont: 'Montserrat', surface: '#fff7ed' },
+    steps: () => [
+      { name: 'Opt-in', slug: 'free', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE TEMPLATE PACK', headline: 'Get 25 Done-For-You Social Media Templates', subheadline: 'Copy, paste, post. Grab them free.', buttonText: '' }, { padY: 64 }),
+        B('form', { buttonText: 'Give me the templates', fields: [{ name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'Best email' }] }),
+        B('footer')
+      ] },
+      { name: 'One-time offer', slug: 'special-offer', type: 'sales', blocks: [
+        B('progress', { label: 'Wait! Your order is not complete…', percent: 80 }, { padY: 24, bg: '#fff7ed' }),
+        B('heading', { sub: 'ONE-TIME OFFER', text: 'Get the **Complete 365-Day Content Vault** for just $7', level: 'h1' }, { padY: 40 }),
+        B('countdown', { label: 'This page expires in', mode: 'evergreen', minutes: 15, expired: 'Sorry, this offer has expired.' }),
+        B('checklist', { title: 'What you get:', items: '365 post templates\nCaption swipe file\nCanva brand kit' }),
+        B('button', { text: 'Yes! Upgrade my order for $7', size: 'xl', action: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }),
+        B('button', { text: 'No thanks, I will pass', variant: 'outline', size: 'md' }, { padY: 0 }),
+        B('footer')
+      ] },
+      { name: 'Thank you', slug: 'thanks', type: 'thankyou', blocks: [
+        B('heading', { text: 'Your templates are on the way!', level: 'h1' }, { padY: 72 }),
+        B('text', { text: 'Check your inbox in the next 5 minutes.' }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'application', name: 'Application Funnel', category: 'High-ticket', icon: '📋',
+    description: 'Qualify prospects with a multi-step application before they book a call with you.',
+    goal: 'Qualified applications', theme: { primary: '#0f766e', font: 'Inter', headingFont: 'Playfair Display', surface: '#f0fdfa' },
+    steps: () => [
+      { name: 'Landing', slug: 'apply', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'BY APPLICATION ONLY', headline: 'Work 1-on-1 With Me to Scale to $50k/Month', subheadline: 'A 12-week private coaching program for established service businesses.', buttonText: 'Start my application', layout: 'stacked' }, dark('#0f172a')),
+        B('features', { items: [{ icon: '1', title: 'Apply', text: 'Answer a few questions (2 minutes).' }, { icon: '2', title: 'Get reviewed', text: 'We review every application personally.' }, { icon: '3', title: 'Strategy call', text: 'If it is a fit, book your call.' }] }),
+        B('testimonials'),
+        B('footer')
+      ] },
+      { name: 'Application: about you', slug: 'step-1', type: 'application', blocks: [
+        B('progress', {}, { padY: 32 }),
+        B('heading', { text: 'Tell us about you', level: 'h2' }),
+        B('form', { buttonText: 'Next step →', privacy: '', fields: [
+          { name: 'name', label: 'Full name', type: 'text', required: true },
+          { name: 'email', label: 'Email', type: 'email', required: true },
+          { name: 'phone', label: 'Phone / WhatsApp', type: 'tel', required: true },
+          { name: 'website', label: 'Website', type: 'url', required: false }
+        ] })
+      ] },
+      { name: 'Application: your business', slug: 'step-2', type: 'application', blocks: [
+        B('progress', {}, { padY: 32 }),
+        B('heading', { text: 'About your business', level: 'h2' }),
+        B('form', { buttonText: 'Submit application →', privacy: '', fields: [
+          { name: 'revenue', label: 'Current monthly revenue', type: 'select', required: true, options: 'Under $5k\n$5k–$20k\n$20k–$50k\n$50k+' },
+          { name: 'challenge', label: 'What is your #1 challenge right now?', type: 'textarea', required: true },
+          { name: 'investment', label: 'Are you ready to invest in growth if it is a fit?', type: 'radio', required: true, options: 'Yes, ready now\nIn the next 3 months\nJust researching' }
+        ] })
+      ] },
+      { name: 'Book a call', slug: 'book', type: 'booking', blocks: [
+        B('progress', { label: 'Application received ✓', percent: 100 }, { padY: 32 }),
+        B('heading', { text: 'Great! Now pick a time for your strategy call', level: 'h2' }),
+        B('embed', { html: '<!-- Replace with your Calendly / Cal.com embed -->\n<div style="padding:48px;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b">Your booking calendar embed goes here</div>' }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'quiz', name: 'Quiz Funnel', category: 'Lead generation', icon: '🧩',
+    description: 'Interactive quiz that scores answers, captures the email, then reveals a personalised result.',
+    goal: 'Segmented leads', theme: { primary: '#7c3aed', font: 'Poppins', headingFont: 'Poppins', surface: '#f5f3ff', bg: '#faf9ff' },
+    steps: () => [
+      { name: 'Quiz intro', slug: 'start', type: 'optin', blocks: [
+        B('hero', { eyebrow: '2-MINUTE QUIZ', headline: 'What Type of Marketer Are You?', subheadline: 'Answer 4 quick questions and get a personalised growth plan.', buttonText: 'Take the quiz →' }, { padY: 88 }),
+        B('stats', { items: [{ value: '48,210', label: 'Quizzes taken' }, { value: '2 min', label: 'To complete' }, { value: '100%', label: 'Free' }] }),
+        B('footer')
+      ] },
+      { name: 'Questions', slug: 'questions', type: 'quiz', blocks: [
+        B('quiz', { questions: [
+          { q: 'How do you get most of your customers today?', options: 'Word of mouth|1\nSocial media|3\nPaid ads|5\nSEO / content|4' },
+          { q: 'How many leads do you get per month?', options: 'Fewer than 10|1\n10–50|3\n50–200|5\n200+|7' },
+          { q: 'Do you have an email list?', options: 'No|0\nYes, but I rarely email|2\nYes, I email weekly|5' },
+          { q: 'What would you most like to improve?', options: 'Getting traffic|1\nConverting visitors|3\nSelling higher-ticket offers|5' }
+        ] }, { padY: 64 })
+      ] },
+      { name: 'Get results', slug: 'results-optin', type: 'optin', blocks: [
+        B('heading', { sub: 'ALMOST DONE', text: 'Your results are ready!', level: 'h1' }, { padY: 56 }),
+        B('text', { text: 'Where should we send your personalised growth plan?' }),
+        B('form', { buttonText: 'Show my results →' })
+      ] },
+      { name: 'Your result', slug: 'result', type: 'thankyou', blocks: [
+        B('quizResult', { results: [
+          { min: 0, title: 'The Hidden Gem 💎', text: 'Your business is great but too few people know about it. Your #1 lever is **consistent visibility**.' },
+          { min: 9, title: 'The Momentum Builder 🚀', text: 'You have traction. Your #1 lever is **converting more of the traffic you already have**.' },
+          { min: 16, title: 'The Scaler 📈', text: 'You have a working machine. Your #1 lever is **higher-ticket offers and automation**.' }
+        ] }, { padY: 72 }),
+        B('button', { text: 'Book a free strategy session', action: { type: 'url', target: 'https://calendly.com' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'consultation', name: 'Free Consultation', category: 'Services', icon: '📞',
+    description: 'For coaches, agencies and local businesses: request a free consultation or quote.',
+    goal: 'Book appointments', theme: { primary: '#2563eb', font: 'Inter', headingFont: 'Inter', surface: '#eff6ff' },
+    steps: () => [
+      { name: 'Landing', slug: 'consult', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE 30-MIN CONSULTATION', headline: 'Get a Custom Plan to Grow Your Business', subheadline: 'Talk to an expert, no strings attached.', buttonText: '' }, { padY: 64, bg: '#eff6ff' }),
+        B('form', { title: 'Request your free consultation', buttonText: 'Request my consultation', fields: [
+          { name: 'name', label: 'Name', type: 'text', required: true },
+          { name: 'email', label: 'Email', type: 'email', required: true },
+          { name: 'phone', label: 'Phone', type: 'tel', required: true },
+          { name: 'service', label: 'I am interested in', type: 'select', required: false, options: 'Website\nMarketing\nConsulting\nSomething else' },
+          { name: 'consent', label: 'I agree to be contacted about my request', type: 'checkbox', required: true }
+        ] }, { bg: '#eff6ff', padY: 8 }),
+        B('stats', {}, { padY: 48 }),
+        B('testimonials'),
+        B('faq'),
+        B('footer')
+      ] },
+      { name: 'Confirmation', slug: 'thanks', type: 'thankyou', blocks: [
+        B('heading', { text: 'Thanks! We will call you within 24 hours.', level: 'h1' }, { padY: 72 }),
+        B('text', { text: 'Prefer to pick a time yourself? Use the calendar below.' }),
+        B('embed'),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'waitlist', name: 'Product Launch Waitlist', category: 'Launch', icon: '🚀',
+    description: 'Build anticipation and collect early-access signups before you launch.',
+    goal: 'Early-access signups', theme: { primary: '#22d3ee', bg: '#0b1020', text: '#e5e7eb', muted: '#94a3b8', surface: '#131a33', font: 'DM Sans', headingFont: 'DM Sans' },
+    steps: () => [
+      { name: 'Waitlist', slug: 'join', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'COMING SOON', headline: 'The Smarter Way to Run Your Team', subheadline: 'Join the waitlist and get **50% off for life** when we launch.', buttonText: '' }, { padY: 96 }),
+        B('form', { buttonText: 'Join the waitlist', privacy: 'No spam. One email when we launch.', fields: [{ name: 'email', label: '', type: 'email', required: true, placeholder: 'Enter your email' }] }, { padY: 0 }),
+        B('countdown', { label: 'Launching in', mode: 'date', date: new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 16) }, { padY: 48 }),
+        B('features'),
+        B('footer')
+      ] },
+      { name: 'You are on the list', slug: 'joined', type: 'thankyou', blocks: [
+        B('heading', { text: 'You are on the list! 🎉', level: 'h1' }, { padY: 96 }),
+        B('text', { text: 'Want to skip the line? Share with a friend and move up.' }),
+        B('button', { text: 'Share on X', action: { type: 'url', target: 'https://twitter.com/intent/tweet?text=Just%20joined%20the%20waitlist' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'challenge', name: 'Challenge / Event', category: 'Events', icon: '🏆',
+    description: 'Sign-ups for a 5-day challenge, bootcamp or live event, with a welcome page and community link.',
+    goal: 'Event signups', theme: { primary: '#db2777', font: 'Montserrat', headingFont: 'Montserrat', surface: '#fdf2f8' },
+    steps: () => [
+      { name: 'Sign up', slug: 'join', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE 5-DAY CHALLENGE', headline: 'Build Your First Funnel in 5 Days', subheadline: 'One 20-minute lesson per day. Live Q&A. Prizes for finishers.', buttonText: 'Join the challenge free' }, dark('#831843')),
+        B('features', { columns: 1, items: [
+          { icon: '📅', title: 'Day 1: Pick your offer', text: '' }, { icon: '🧲', title: 'Day 2: Create the lead magnet', text: '' },
+          { icon: '🛠', title: 'Day 3: Build the pages', text: '' }, { icon: '✉️', title: 'Day 4: Write the follow-up', text: '' }, { icon: '🚀', title: 'Day 5: Launch!', text: '' }
+        ] }, { width: 'narrow' }),
+        B('form', { title: 'Save my spot', buttonText: 'I am in! →' }),
+        B('footer')
+      ] },
+      { name: 'Welcome', slug: 'welcome', type: 'thankyou', blocks: [
+        B('heading', { text: 'Welcome to the challenge!', level: 'h1' }, { padY: 72 }),
+        B('checklist', { title: 'Do these 2 things now:', items: 'Join the private community\nWhitelist our email so you get Day 1' }),
+        B('button', { text: 'Join the community', action: { type: 'url', target: 'https://facebook.com/groups' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'survey', name: 'Survey Funnel', category: 'Research', icon: '📊',
+    description: 'Ask your audience what they want, collect answers and contact details.',
+    goal: 'Feedback & insights', theme: { primary: '#0891b2', font: 'Inter', headingFont: 'Inter', surface: '#ecfeff' },
+    steps: () => [
+      { name: 'Survey', slug: 'survey', type: 'quiz', blocks: [
+        B('heading', { sub: 'QUICK SURVEY', text: 'Help us build what you need', level: 'h1' }, { padY: 56 }),
+        B('text', { text: '3 questions, 60 seconds. Get a $10 coupon as a thank-you.' }),
+        B('quiz', { questions: [
+          { q: 'Which topic should we cover next?', options: 'Email marketing\nPaid ads\nSales calls\nAutomation' },
+          { q: 'How do you prefer to learn?', options: 'Video\nWritten guides\nLive workshops' },
+          { q: 'How likely are you to recommend us?', options: '9–10\n7–8\n0–6' }
+        ] })
+      ] },
+      { name: 'Claim reward', slug: 'reward', type: 'optin', blocks: [
+        B('heading', { text: 'Thanks! Where should we send your coupon?', level: 'h2' }, { padY: 56 }),
+        B('form', { buttonText: 'Send my coupon', onSubmit: { type: 'message' }, message: 'Done! Your coupon code is THANKS10.' })
+      ] }
+    ]
+  },
+  {
+    id: 'coupon', name: 'Coupon / Discount', category: 'E-commerce', icon: '🏷️',
+    description: 'Unlock a discount code in exchange for an email: great for stores and local businesses.',
+    goal: 'Coupon claims', theme: { primary: '#dc2626', font: 'Poppins', headingFont: 'Poppins', surface: '#fef2f2' },
+    steps: () => [
+      { name: 'Claim coupon', slug: 'claim', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'LIMITED TIME', headline: 'Unlock **20% OFF** Your First Order', subheadline: 'Enter your email and we will reveal your code instantly.', buttonText: '' }, { padY: 72, bg: '#fef2f2' }),
+        B('form', { buttonText: 'Reveal my code', fields: [{ name: 'email', label: 'Email', type: 'email', required: true }] }, { bg: '#fef2f2', padY: 8 }),
+        B('countdown', { label: 'Offer ends in', mode: 'evergreen', minutes: 60 }, { padY: 40 }),
+        B('footer')
+      ] },
+      { name: 'Your code', slug: 'code', type: 'thankyou', blocks: [
+        B('heading', { sub: 'YOUR DISCOUNT CODE', text: 'WELCOME20', level: 'h1' }, { padY: 80 }),
+        B('text', { text: 'Use it at checkout. Valid for 7 days.' }),
+        B('button', { text: 'Shop now', action: { type: 'url', target: 'https://example.com/shop' } }),
+        B('footer')
+      ] }
+    ]
+  },
+  {
+    id: 'blank', name: 'Blank Funnel', category: 'Start from scratch', icon: '＋',
+    description: 'A two-step funnel (page + thank you) with nothing on it. Build anything.',
+    goal: 'Anything', theme: {},
+    steps: () => [
+      { name: 'Landing page', slug: 'home', type: 'page', blocks: [B('heading', { text: 'Your headline', level: 'h1' }, { padY: 80 }), B('form')] },
+      { name: 'Thank you', slug: 'thank-you', type: 'thankyou', blocks: [B('heading', { text: 'Thank you!', level: 'h1' }, { padY: 80 })] }
+    ]
+  }
+];
+
+// Single-page "step templates" for adding a step to an existing funnel
+const STEP_TEMPLATES = {
+  blank: { name: 'Blank page', type: 'page', blocks: () => [] },
+  optin: { name: 'Opt-in page', type: 'optin', blocks: () => [B('hero', { buttonText: '' }), B('form'), B('footer')] },
+  thankyou: { name: 'Thank you page', type: 'thankyou', blocks: () => [B('heading', { text: 'Thank you! 🎉', level: 'h1' }, { padY: 80 }), B('text', { text: 'Check your inbox for the next steps.' }), B('footer')] },
+  sales: { name: 'Sales page', type: 'sales', blocks: () => [B('hero'), B('video'), B('features'), B('testimonials'), B('pricing'), B('guarantee'), B('faq'), B('footer')] },
+  quiz: { name: 'Quiz page', type: 'quiz', blocks: () => [B('quiz')] },
+  application: { name: 'Application form', type: 'application', blocks: () => [B('progress'), B('heading', { text: 'Tell us about you' }), B('form', { fields: [
+    { name: 'name', label: 'Name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'goal', label: 'What is your main goal?', type: 'textarea', required: true }
+  ] })] },
+  webinar: { name: 'Webinar / video page', type: 'webinar', blocks: () => [B('heading', { text: 'Watch the training', level: 'h1' }), B('video'), B('button'), B('footer')] },
+  booking: { name: 'Booking page', type: 'booking', blocks: () => [B('heading', { text: 'Pick a time that works for you' }), B('embed'), B('footer')] },
+  upsell: { name: 'Upsell / one-time offer', type: 'sales', blocks: () => [B('heading', { sub: 'WAIT!', text: 'Special one-time offer', level: 'h1' }), B('countdown'), B('checklist'), B('button', { text: 'Yes, add this to my order' }), B('button', { text: 'No thanks', variant: 'outline', size: 'md' }), B('footer')] }
+};
+
+function listFormats() {
+  return FORMATS.map(f => {
+    const steps = f.steps();
+    return { id: f.id, name: f.name, category: f.category, icon: f.icon, description: f.description, goal: f.goal, theme: f.theme,
+      steps: steps.map(s => ({ name: s.name, type: s.type })), preview: steps[0] };
+  });
+}
+function getFormat(id) { return FORMATS.find(f => f.id === id); }
+
+module.exports = { FORMATS, STEP_TEMPLATES, listFormats, getFormat };
