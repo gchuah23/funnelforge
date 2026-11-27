@@ -5,7 +5,10 @@ const crypto = require('crypto');
 const express = require('express');
 const { all, get, run, tx, now } = require('./db');
 const Render = require('./public/shared/render');
-const { listFormats, getFormat, STEP_TEMPLATES } = require('./templates');
+const { listFormats, getFormat, STEP_TEMPLATES, PAGE_TYPES, PAGE_DESIGNS, getDesign, listDesigns } = require('./templates');
+const { db } = require('./db');
+try { db.exec('ALTER TABLE funnels ADD COLUMN expires_at TEXT'); } catch { /* already there */ }
+try { db.exec('ALTER TABLE funnels ADD COLUMN expired_url TEXT'); } catch { /* already there */ }
 
 const PORT = +process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
@@ -123,7 +126,7 @@ app.post('/api/auth/password', requireAuth, wrap((req, res) => {
 const api = express.Router();
 api.use(requireAuth);
 
-api.get('/formats', (req, res) => res.json({ formats: listFormats(), stepTemplates: Object.entries(STEP_TEMPLATES).map(([id, t]) => ({ id, name: t.name, type: t.type })) }));
+api.get('/formats', (req, res) => res.json({ formats: listFormats(), stepTemplates: Object.entries(STEP_TEMPLATES).map(([id, t]) => ({ id, name: t.name, type: t.type })), pageTypes: PAGE_TYPES, designs: listDesigns() }));
 api.get('/blocks', (req, res) => res.json({ blocks: Render.BLOCKS }));
 
 function funnelStats(id, sinceDay) {
@@ -149,8 +152,12 @@ api.post('/funnels', wrap((req, res) => {
     const t = now();
     const r = run('INSERT INTO funnels (name,slug,format,status,theme,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
       fname, uniqueFunnelSlug(fname), fmt.id, 'draft', JSON.stringify({ ...Render.DEFAULT_THEME, ...fmt.theme }), t, t);
-    fmt.steps().forEach((s, i) => run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
-      r.lastInsertRowid, i, s.name, s.slug, s.type, JSON.stringify(s.blocks), '{}', t));
+    const fsteps = fmt.steps();
+    fsteps.forEach((s, i) => {
+      const paths = s.paths || [{ name: 'Path 1', target: fsteps[i + 1] ? fsteps[i + 1].slug : null, actions: s.actions || [] }];
+      run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
+        r.lastInsertRowid, i, s.name, s.slug, s.type, JSON.stringify(s.blocks), JSON.stringify({ paths }), t);
+    });
     return r.lastInsertRowid;
   });
   res.json({ funnel: loadFunnel(id) });
@@ -171,9 +178,9 @@ api.put('/funnels/:id', wrap((req, res) => {
   const status = ['draft', 'published'].includes(b.status) ? b.status : f.status;
   const theme = b.theme ? JSON.stringify({ ...f.theme, ...b.theme }) : JSON.stringify(f.theme);
   const pick = k => (b[k] !== undefined ? String(b[k] || '') : f[k]);
-  run(`UPDATE funnels SET name=?,slug=?,status=?,theme=?,webhook_url=?,head_code=?,body_code=?,notes=?,updated_at=?,
+  run(`UPDATE funnels SET name=?,slug=?,status=?,theme=?,webhook_url=?,head_code=?,body_code=?,notes=?,expires_at=?,expired_url=?,updated_at=?,
     published_at=CASE WHEN ?='published' AND status<>'published' THEN ? ELSE published_at END WHERE id=?`,
-    name, slug, status, theme, pick('webhook_url'), pick('head_code'), pick('body_code'), pick('notes'), now(), status, now(), f.id);
+    name, slug, status, theme, pick('webhook_url'), pick('head_code'), pick('body_code'), pick('notes'), pick('expires_at'), pick('expired_url'), now(), status, now(), f.id);
   res.json({ funnel: loadFunnel(f.id) });
 }));
 
@@ -202,18 +209,57 @@ function reindex(funnelId) {
 }
 function touch(funnelId) { run('UPDATE funnels SET updated_at=? WHERE id=?', now(), funnelId); }
 
+function stepPaths(step, steps) { return Render.getPaths(step, steps).map(p => ({ ...p, actions: p.actions || [] })); }
+function setPaths(stepId, paths) {
+  const s = hydrateStep(get('SELECT * FROM steps WHERE id=?', stepId));
+  run('UPDATE steps SET settings=?, updated_at=? WHERE id=?', JSON.stringify({ ...s.settings, paths }), now(), stepId);
+}
+// Freeze implicit "next in order" paths into explicit ones so later reordering never rewires the flow
+function materializePaths(funnelId) {
+  const steps = all('SELECT * FROM steps WHERE funnel_id=? ORDER BY position', funnelId).map(hydrateStep);
+  steps.forEach(s => { if (!Array.isArray(s.settings.paths) || !s.settings.paths.length) setPaths(s.id, stepPaths(s, steps)); });
+}
+
 api.post('/funnels/:id/steps', wrap((req, res) => {
   const f = loadFunnel(+req.params.id), b = req.body || {};
-  const tpl = STEP_TEMPLATES[b.template] || STEP_TEMPLATES.blank;
+  const design = b.design ? getDesign(b.design) : null;
+  const tpl = design || STEP_TEMPLATES[b.template] || STEP_TEMPLATES.blank;
   const name = String(b.name || tpl.name).slice(0, 120);
-  const after = f.steps.find(s => s.id === +b.afterId);
+  const after = f.steps.find(s => s.id === +(b.afterId || (b.insertOn && b.insertOn.stepId)));
   const position = after ? after.position + 0.5 : f.steps.length;
   const r = tx(() => {
+    materializePaths(f.id);
+    let nextTarget = null;
+    // insert the new page on a path: source path -> new page -> whatever the path pointed to before
+    if (b.insertOn && after) {
+      const paths = stepPaths(hydrateStep(get('SELECT * FROM steps WHERE id=?', after.id)), f.steps);
+      const pi = Math.min(Math.max(+b.insertOn.pathIndex || 0, 0), paths.length - 1);
+      nextTarget = paths[pi].target || null;
+      paths[pi]._link = true;
+      var linkPaths = paths;
+    }
+    const slug = uniqueStepSlug(f.id, b.slug || name);
     const r = run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
-      f.id, position, name, uniqueStepSlug(f.id, name), tpl.type, JSON.stringify(tpl.blocks()), '{}', now());
+      f.id, position, name, slug, tpl.type, JSON.stringify(freshIds(tpl.blocks())), JSON.stringify({ paths: [{ name: 'Path 1', target: nextTarget, actions: [] }] }), now());
+    if (linkPaths) setPaths(after.id, linkPaths.map(p => { if (p._link) { delete p._link; return { ...p, target: slug }; } return p; }));
     reindex(f.id); touch(f.id); return r;
   });
   res.json({ step: hydrateStep(get('SELECT * FROM steps WHERE id=?', r.lastInsertRowid)), funnel: loadFunnel(f.id) });
+}));
+
+api.put('/steps/:id/paths', wrap((req, res) => {
+  const s = loadStep(+req.params.id), f = loadFunnel(s.funnel_id);
+  const slugs = new Set(f.steps.map(x => x.slug));
+  const ACTIONS = ['tag', 'status', 'webhook'];
+  const paths = ((req.body || {}).paths || []).slice(0, 8).map((p, i) => ({
+    name: String(p.name || 'Path ' + (i + 1)).slice(0, 60),
+    target: p.target && slugs.has(p.target) && p.target !== s.slug ? p.target : (p.target === s.slug ? s.slug : null),
+    minScore: p.minScore === '' || p.minScore == null ? undefined : +p.minScore,
+    actions: (p.actions || []).filter(a => ACTIONS.includes(a.type)).slice(0, 10).map(a => ({ type: a.type, value: String(a.value || '').slice(0, 500) }))
+  }));
+  if (!paths.length) throw new HttpError(400, 'A page needs at least one path');
+  setPaths(s.id, paths); touch(s.funnel_id);
+  res.json({ funnel: loadFunnel(s.funnel_id) });
 }));
 
 function loadStep(id) {
@@ -229,13 +275,26 @@ api.put('/steps/:id', wrap((req, res) => {
     b.name != null ? String(b.name).slice(0, 120) : s.name,
     b.slug != null ? uniqueStepSlug(s.funnel_id, b.slug, s.id) : s.slug,
     b.type || s.type, JSON.stringify(blocks), JSON.stringify(b.settings ? { ...s.settings, ...b.settings } : s.settings), now(), s.id);
+  const updated = loadStep(s.id);
+  if (updated.slug !== s.slug) {
+    all('SELECT * FROM steps WHERE funnel_id=?', s.funnel_id).map(hydrateStep).forEach(o => {
+      if (!Array.isArray(o.settings.paths)) return;
+      if (o.settings.paths.some(p => p.target === s.slug)) setPaths(o.id, o.settings.paths.map(p => (p.target === s.slug ? { ...p, target: updated.slug } : p)));
+    });
+  }
   touch(s.funnel_id);
   res.json({ step: loadStep(s.id) });
 }));
 api.delete('/steps/:id', wrap((req, res) => {
   const s = loadStep(+req.params.id);
   if (get('SELECT COUNT(*) n FROM steps WHERE funnel_id=?', s.funnel_id).n <= 1) throw new HttpError(400, 'A funnel needs at least one step');
-  tx(() => { run('DELETE FROM steps WHERE id=?', s.id); reindex(s.funnel_id); touch(s.funnel_id); });
+  tx(() => {
+    materializePaths(s.funnel_id);
+    const steps = all('SELECT * FROM steps WHERE funnel_id=? ORDER BY position', s.funnel_id).map(hydrateStep);
+    const me = steps.find(x => x.id === s.id), heir = (me.settings.paths || [])[0]?.target || null;
+    steps.forEach(o => { if (o.id !== s.id && o.settings.paths.some(p => p.target === s.slug)) setPaths(o.id, o.settings.paths.map(p => (p.target === s.slug ? { ...p, target: heir === s.slug ? null : heir } : p))); });
+    run('DELETE FROM steps WHERE id=?', s.id); reindex(s.funnel_id); touch(s.funnel_id);
+  });
   res.json({ funnel: loadFunnel(s.funnel_id) });
 }));
 api.post('/steps/:id/duplicate', wrap((req, res) => {
@@ -249,7 +308,7 @@ api.post('/steps/:id/duplicate', wrap((req, res) => {
 }));
 api.post('/funnels/:id/reorder', wrap((req, res) => {
   const f = loadFunnel(+req.params.id), ids = (req.body || {}).ids || [];
-  tx(() => { ids.forEach((id, i) => run('UPDATE steps SET position=? WHERE id=? AND funnel_id=?', i, +id, f.id)); reindex(f.id); touch(f.id); });
+  tx(() => { materializePaths(f.id); ids.forEach((id, i) => run('UPDATE steps SET position=? WHERE id=? AND funnel_id=?', i, +id, f.id)); reindex(f.id); touch(f.id); });
   res.json({ funnel: loadFunnel(f.id) });
 }));
 
@@ -398,7 +457,7 @@ app.post('/api/public/lead', wrap(async (req, res) => {
   cors(res);
   const b = req.body || {};
   if (!rateLimit('lead:' + req.ip, 60, 3600e3)) throw new HttpError(429, 'Too many submissions, please try again later.');
-  const s = get('SELECT s.id, s.funnel_id, f.webhook_url, f.name funnel_name, f.status FROM steps s JOIN funnels f ON f.id=s.funnel_id WHERE s.id=? AND s.funnel_id=?', +b.stepId, +b.funnelId);
+  const s = get('SELECT s.id, s.funnel_id, s.settings, f.webhook_url, f.name funnel_name, f.status FROM steps s JOIN funnels f ON f.id=s.funnel_id WHERE s.id=? AND s.funnel_id=?', +b.stepId, +b.funnelId);
   if (!s) throw new HttpError(404, 'This form is no longer available');
   const data = {};
   for (const [k, v] of Object.entries(b.data || {}).slice(0, 60)) {
@@ -425,7 +484,26 @@ app.post('/api/public/lead', wrap(async (req, res) => {
       s.funnel_id, s.id, vid, email, name, phone, JSON.stringify(data), JSON.stringify(utm), req.ip, String(req.headers['user-agent'] || '').slice(0, 300), t, t).lastInsertRowid;
   }
   run('INSERT INTO events (funnel_id,step_id,visitor_id,type,day,created_at) VALUES (?,?,?,?,?,?)', s.funnel_id, s.id, vid, 'submit', t.slice(0, 10), t);
+  // path actions (Funnelr-style "after opt-in" actions)
+  const path = (J(s.settings, {}).paths || [])[+b.pathIndex || 0];
+  const hooks = [];
+  if (path && Array.isArray(path.actions)) {
+    for (const a of path.actions) {
+      if (a.type === 'tag' && a.value) {
+        const cur = get('SELECT tags FROM leads WHERE id=?', id).tags;
+        const set = new Set(cur.split(',').map(x => x.trim()).filter(Boolean)); a.value.split(',').forEach(x => x.trim() && set.add(x.trim()));
+        run('UPDATE leads SET tags=? WHERE id=?', [...set].join(', '), id);
+      } else if (a.type === 'status' && ['new', 'contacted', 'qualified', 'won', 'lost'].includes(a.value)) {
+        run('UPDATE leads SET status=? WHERE id=?', a.value, id);
+      } else if (a.type === 'webhook' && /^https?:\/\//.test(a.value)) hooks.push(a.value);
+    }
+  }
   const lead = hydrateLead(get('SELECT * FROM leads WHERE id=?', id));
+  for (const url of hooks) {
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ event: 'path.action', funnel: { id: s.funnel_id, name: s.funnel_name }, path: path.name, lead }) })
+      .catch(e => console.warn('[path webhook] failed', e.message));
+  }
   if (s.webhook_url && /^https?:\/\//.test(s.webhook_url)) {
     fetch(s.webhook_url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
       body: JSON.stringify({ event: existing ? 'lead.updated' : 'lead.created', funnel: { id: s.funnel_id, name: s.funnel_name }, lead }) })
@@ -443,6 +521,10 @@ function renderStep(req, res, slug, stepSlug) {
   const steps = all('SELECT * FROM steps WHERE funnel_id=? ORDER BY position', f.id).map(hydrateStep);
   const step = stepSlug ? steps.find(s => s.slug === stepSlug) : steps[0];
   if (!step) return res.status(404).send(notFound());
+  if (f.expires_at && !isAdmin && new Date(f.expires_at).getTime() < Date.now()) {
+    if (f.expired_url && /^https?:\/\//.test(f.expired_url)) return res.redirect(302, f.expired_url);
+    return res.status(410).send(notFound().replace('404', 'Closed').replace('This page is not available.', 'This offer has ended.'));
+  }
   const query = preview ? '?preview=1' : '';
   res.setHeader('Cache-Control', 'no-store');
   res.send(Render.renderPage({ funnel: f, step, steps, preview: preview || f.status !== 'published', query }));

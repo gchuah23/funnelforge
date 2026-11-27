@@ -134,7 +134,7 @@
           { key: 'q', label: 'Question', kind: 'text' },
           { key: 'options', label: 'Answers (one per line, "Answer|points")', kind: 'textarea' }
         ] },
-        { key: 'onComplete', label: 'When finished', kind: 'action' },
+        { key: 'onComplete', label: 'When finished', kind: 'action', allowScore: true },
         { key: 'showProgress', label: 'Show progress bar', kind: 'checkbox' }
       ]
     },
@@ -287,6 +287,25 @@
       style: { align: 'center', padY: 24, width: 'normal' },
       fields: [{ key: 'html', label: 'HTML code', kind: 'textarea', help: 'Scripts run on the live page only.' }]
     },
+    columns: {
+      label: 'Columns', icon: '▥', group: 'Layout',
+      defaults: { valign: 'start', card: false, items: [
+        { image: '', heading: 'Left column', text: 'Add text, an image and a button to each column.', buttonText: '', action: { type: 'next' } },
+        { image: '', heading: 'Right column', text: 'Columns stack on mobile automatically.', buttonText: '', action: { type: 'next' } }
+      ] },
+      style: { align: 'left', padY: 40, width: 'wide' },
+      fields: [
+        { key: 'items', label: 'Columns (2–4)', kind: 'list', item: { image: '', heading: 'Column', text: '', buttonText: '', action: { type: 'next' } }, sub: [
+          { key: 'image', label: 'Image', kind: 'image' },
+          { key: 'heading', label: 'Heading', kind: 'text' },
+          { key: 'text', label: 'Text', kind: 'textarea' },
+          { key: 'buttonText', label: 'Button text (blank hides)', kind: 'text' },
+          { key: 'action', label: 'Button action', kind: 'action' }
+        ] },
+        { key: 'valign', label: 'Vertical alignment', kind: 'select', options: [['start', 'Top'], ['center', 'Middle']] },
+        { key: 'card', label: 'Show columns as cards', kind: 'checkbox' }
+      ]
+    },
     spacer: {
       label: 'Spacer', icon: '↕', group: 'Layout',
       defaults: { height: 40, line: false },
@@ -417,8 +436,10 @@
     if (ctx.mode === 'edit') return '#';
     if (action.type === 'url') return safeUrl(action.target);
     if (action.type === 'step') return ctx.urlFor(action.target) || ctx.nextUrl || '#';
-    return ctx.nextUrl || '#';
+    if (action.type === 'path') { var pu = (ctx.pathUrls || [])[+action.target || 0]; return pu || '#end'; }
+    return ctx.nextUrl || '#end';
   }
+  function pathIndexOf(action) { return action && action.type === 'path' ? (+action.target || 0) : 0; }
   function actionAttr(action, ctx) {
     return ' data-go="' + esc(actionHref(action, ctx)) + '"';
   }
@@ -486,7 +507,7 @@
       }).join('');
       var go = onSubmit.type === 'message' ? '' : actionAttr(onSubmit, ctx);
       var inner = (p.title ? '<div class="fr-form-title">' + esc(p.title) + '</div>' : '') +
-        '<form class="fr-form" data-form="' + esc(b.id) + '"' + go + ' data-msg="' + esc(p.message || '') + '" novalidate>' + fields +
+        '<form class="fr-form" data-form="' + esc(b.id) + '" data-path="' + pathIndexOf(onSubmit) + '"' + go + ' data-msg="' + esc(p.message || '') + '" novalidate>' + fields +
         '<button class="fr-btn" type="submit">' + esc(p.buttonText || 'Submit') + '</button>' +
         (p.privacy ? '<div class="fr-privacy">🔒 ' + esc(p.privacy) + '</div>' : '') + '<div class="fr-err" hidden></div></form>';
       return p.card ? '<div class="fr-card">' + inner + '</div>' : inner;
@@ -500,7 +521,8 @@
           }).join('') + '</div>';
       }).join('');
       var bar = p.showProgress ? '<div class="fr-bar-label">Question <span data-qn>1</span> of ' + qs.length + '</div><div class="fr-bar"><i style="width:' + (qs.length ? Math.round(100 / qs.length) : 0) + '%"></i></div>' : '';
-      return '<div class="fr-card" data-quiz="' + esc(b.id) + '"' + actionAttr(p.onComplete, ctx) + ' data-total="' + qs.length + '">' + bar + steps + '</div>';
+      var routes = (p.onComplete && p.onComplete.type === 'score' && ctx.mode !== 'edit') ? ' data-routes="' + esc(JSON.stringify(ctx.scoreRoutes || [])) + '"' : '';
+      return '<div class="fr-card" data-quiz="' + esc(b.id) + '"' + actionAttr(p.onComplete, ctx) + routes + ' data-total="' + qs.length + '">' + bar + steps + '</div>';
     },
     quizResult: function (p) {
       var rs = (p.results || []).slice().sort(function (a, b) { return (+a.min || 0) - (+b.min || 0); });
@@ -570,6 +592,13 @@
       }
       return String(p.html || '');
     },
+    columns: function (p, ctx) {
+      var it = (p.items || []).slice(0, 4);
+      return '<div class="fr-grid c-' + Math.max(it.length, 1) + '" style="align-items:' + (p.valign === 'center' ? 'center' : 'start') + '">' + it.map(function (c) {
+        return '<div class="fr-col' + (p.card ? ' fr-feat' : '') + '">' + (c.image ? '<img class="fr-img rounded" src="' + esc(safeUrl(c.image)) + '" alt="" style="width:100%;margin-bottom:14px">' : '') +
+          (c.heading ? '<h3>' + rich(c.heading) + '</h3>' : '') + (c.text ? '<p>' + rich(c.text) + '</p>' : '') + (c.buttonText ? btn(c.buttonText, c.action, ctx, 's-md') : '') + '</div>';
+      }).join('') + '</div>';
+    },
     spacer: function (p) { return '<div style="height:' + (parseInt(p.height, 10) || 0) + 'px;display:flex;align-items:center">' + (p.line ? '<hr class="fr-hr" style="width:100%">' : '') + '</div>'; },
     footer: function (p) {
       var links = lines(p.links).map(function (l) { var x = l.split('|'); return '<a href="' + esc(safeUrl(x[1])) + '">' + esc(x[0]) + '</a>'; }).join('');
@@ -596,6 +625,18 @@
     return (blocks || []).map(function (b) { return renderBlock(b, ctx); }).join('');
   }
 
+  /**
+   * Outgoing paths of a step. Stored in step.settings.paths:
+   *   [{ name, target: stepSlug|null, minScore?, actions: [{type:'tag'|'status'|'webhook', value}] }]
+   * Funnels without explicit paths fall back to "next step in order".
+   */
+  function getPaths(step, steps) {
+    var ps = step && step.settings && Array.isArray(step.settings.paths) ? step.settings.paths : null;
+    if (ps && ps.length) return ps;
+    var i = steps.findIndex(function (s) { return s.id === step.id; });
+    return [{ name: 'Path 1', target: steps[i + 1] ? steps[i + 1].slug : null, actions: [] }];
+  }
+
   /** Full public HTML document for one step */
   function renderPage(opts) {
     var funnel = opts.funnel, step = opts.step, steps = opts.steps || [step];
@@ -606,9 +647,13 @@
     var ctx = {
       mode: 'public',
       stepIndex: idx, stepCount: steps.length,
-      nextUrl: steps[idx + 1] ? base + '/' + steps[idx + 1].slug + (opts.query || '') : null,
       urlFor: function (slug) { return bySlug[slug] ? base + '/' + slug + (opts.query || '') : null; }
     };
+    var paths = getPaths(step, steps);
+    ctx.pathUrls = paths.map(function (p) { return p.target ? ctx.urlFor(p.target) : null; });
+    ctx.nextUrl = ctx.pathUrls[0];
+    ctx.scoreRoutes = paths.map(function (p, i) { return { min: +p.minScore || 0, url: ctx.pathUrls[i] || '#end', i: i }; })
+      .sort(function (a, b) { return b.min - a.min; });
     var theme = Object.assign({}, DEFAULT_THEME, funnel.theme || {});
     var settings = step.settings || {};
     var title = settings.seoTitle || (step.name + ' · ' + funnel.name);
@@ -627,7 +672,7 @@
 
   return {
     BLOCKS: BLOCKS, STYLE_FIELDS: STYLE_FIELDS, FONTS: FONTS, DEFAULT_THEME: DEFAULT_THEME, CSS: CSS,
-    makeBlock: makeBlock, renderBlock: renderBlock, renderBlocks: renderBlocks, renderPage: renderPage,
+    makeBlock: makeBlock, getPaths: getPaths, renderBlock: renderBlock, renderBlocks: renderBlocks, renderPage: renderPage,
     themeVars: themeVars, fontLink: fontLink, esc: esc, uid: uid, clone: clone, parseOptions: parseOptions
   };
 });

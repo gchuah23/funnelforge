@@ -27,7 +27,11 @@
     if (C.preview) return;
     post('/api/public/event', Object.assign({ funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, type: type }, extra || {}), true);
   }
-  function go(url) { if (url && url !== '#') location.href = url; }
+  function go(url) {
+    if (!url || url === '#') return;
+    if (url === '#end') { document.body.insertAdjacentHTML('beforeend', '<div class="frp" style="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;background:transparent;min-height:0"><div class="fr-msg">Thank you! You are all set.</div></div>'); return; }
+    location.href = url;
+  }
 
   // quiz state shared across steps of the same funnel
   var quizKey = 'fr_quiz_' + C.funnelId;
@@ -60,7 +64,7 @@
         if (f.dataset.go) return go(f.dataset.go);
         f.innerHTML = '<div class="fr-msg">' + (f.dataset.msg || 'Thanks!') + ' (preview, nothing saved)</div>'; return;
       }
-      post('/api/public/lead', { funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, formId: f.dataset.form, data: data, utm: utm, page: location.href })
+      post('/api/public/lead', { funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, formId: f.dataset.form, pathIndex: +f.dataset.path || 0, data: data, utm: utm, page: location.href })
         .then(function () {
           if (f.dataset.go) return go(f.dataset.go);
           var m = document.createElement('div'); m.className = 'fr-msg'; m.textContent = f.dataset.msg || 'Thanks!';
@@ -92,6 +96,11 @@
         var bar = box.querySelector('.fr-bar>i'); if (bar) bar.style.width = Math.round((cur + 1) / total * 100) + '%';
       } else {
         track('convert', { kind: 'quiz', score: state.score });
+        if (box.dataset.routes) {
+          var rs = []; try { rs = JSON.parse(box.dataset.routes); } catch (x) {}
+          var hit = rs.find(function (r) { return state.score >= r.min; }) || rs[rs.length - 1];
+          if (hit) return go(hit.url);
+        }
         if (box.dataset.go && box.dataset.go !== '#') go(box.dataset.go);
         else box.innerHTML = '<div class="fr-msg">Thanks for completing the quiz!</div>';
       }

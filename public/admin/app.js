@@ -119,18 +119,18 @@
     return h('div', { class: 'card fcard' },
       h('div', { style: { position: 'relative' } }, thumbFor(f), h('div', { style: { position: 'absolute', top: '10px', right: '10px' } }, UI.statusPill(f.status))),
       h('div', { class: 'body' }, h('div', { class: 'nm' }, f.name),
-        h('div', { class: 'muted small' }, f.step_count + ' steps · updated ' + UI.ago(f.updated_at)),
+        h('div', { class: 'muted small' }, f.step_count + ' pages · updated ' + UI.ago(f.updated_at), f.expires_at ? (new Date(f.expires_at) < new Date() ? h('span', { class: 'pill bad', style: { marginLeft: '6px' } }, 'Expired') : h('span', { class: 'pill', style: { marginLeft: '6px' } }, 'Ends ' + new Date(f.expires_at).toLocaleDateString())) : null),
         h('div', { class: 'meta' }, h('span', null, h('b', null, UI.num(f.stats.visitors)), ' visitors'), h('span', null, h('b', null, UI.num(f.stats.leads)), ' leads'), h('span', null, h('b', null, f.stats.conversion + '%'), ' conv.'))),
       h('div', { class: 'acts' },
-        h('a', { class: 'btn sm pri', href: '#/builder/' + f.id }, '✎ Edit'),
-        h('a', { class: 'btn sm', href: '#/funnels/' + f.id }, 'Overview'),
+        h('a', { class: 'btn sm pri', href: '#/funnels/' + f.id }, '⛛ Open flow'),
+        h('a', { class: 'btn sm', href: '#/builder/' + f.id }, '✎ Edit pages'),
         h('div', { class: 'grow' }),
         f.status === 'published' ? h('button', { class: 'btn sm ghost', title: 'Copy public link', onclick: function () { UI.copy(url); } }, '🔗') : null,
         h('a', { class: 'btn sm ghost', title: 'Preview', href: url + '?preview=1', target: '_blank' }, '👁')));
   }
   var thumbCache = {};
   function thumbFor(f) {
-    var holder = h('div', { onclick: function () { location.hash = '#/builder/' + f.id; } }, h('div', { class: 'thumb' }));
+    var holder = h('div', { onclick: function () { location.hash = '#/funnels/' + f.id; } }, h('div', { class: 'thumb' }));
     var key = f.id + ':' + f.updated_at;
     function put(fx) { holder.innerHTML = ''; holder.appendChild(thumb(fx.steps[0] && fx.steps[0].blocks, fx.theme)); }
     if (thumbCache[key]) put(thumbCache[key]);
@@ -173,7 +173,7 @@
   function createFromFormat(f) {
     UI.prompt('Name your funnel', 'Funnel name', f.id === 'blank' ? 'My funnel' : f.name, 'Create funnel').then(function (name) {
       if (name == null) return;
-      api('POST', '/funnels', { name: name || f.name, format: f.id }).then(function (r) { UI.toast('Funnel created'); location.hash = '#/builder/' + r.funnel.id; }).catch(function (e) { UI.toast(e.message, true); });
+      api('POST', '/funnels', { name: name || f.name, format: f.id }).then(function (r) { UI.toast('Funnel created'); location.hash = '#/funnels/' + r.funnel.id; }).catch(function (e) { UI.toast(e.message, true); });
     });
   }
 
@@ -188,31 +188,31 @@
         h('button', { class: 'btn ' + (f.status === 'published' ? '' : 'ok'), onclick: function () {
           api('PUT', '/funnels/' + f.id, { status: f.status === 'published' ? 'draft' : 'published' }).then(function () { route(); });
         } }, f.status === 'published' ? 'Unpublish' : '🚀 Publish'),
-        h('a', { class: 'btn pri', href: '#/builder/' + f.id }, '✎ Open builder')];
+        h('a', { class: 'btn pri', href: '#/builder/' + f.id }, '✎ Edit pages')];
       page = shell(f.name, h('span', null, UI.statusPill(f.status), '  ', f.status === 'published' ? h('a', { href: url, target: '_blank' }, url) : h('span', { class: 'muted' }, 'Draft: publish to make it public at ' + url)), acts, null);
       page.appendChild(h('div', { class: 'grid g4' },
         kpi('Visitors (30d)', UI.num(a.totals.visitors), UI.num(a.totals.views) + ' page views'), kpi('Leads (30d)', UI.num(a.totals.leads), ''),
-        kpi('Conversion', a.totals.conversion + '%', 'leads ÷ visitors'), kpi('Steps', f.steps.length, f.format ? 'format: ' + f.format : '')));
-      // steps flow
-      var flow = h('div', { class: 'fcards', style: { gridTemplateColumns: 'repeat(auto-fill,minmax(230px,1fr))' } }, f.steps.map(function (s, i) {
-        var st = a.steps.find(function (x) { return x.id === s.id; }) || {};
-        return h('div', { class: 'card fcard' }, thumb(s.blocks, f.theme, '', function () { location.hash = '#/builder/' + f.id + '/' + s.id; }),
-          h('div', { class: 'body' }, h('div', { class: 'nm' }, (i + 1) + '. ' + s.name), h('div', { class: 'muted small' }, '/' + s.slug + ' · ' + s.type),
-            h('div', { class: 'meta' }, h('span', null, h('b', null, UI.num(st.visitors)), ' visitors'), h('span', null, h('b', null, (st.rate || 0) + '%'), ' converted'))),
-          h('div', { class: 'acts' }, h('a', { class: 'btn sm', href: '#/builder/' + f.id + '/' + s.id }, '✎ Edit'), h('div', { class: 'grow' }),
-            h('a', { class: 'btn sm ghost', href: url + '/' + s.slug + '?preview=1', target: '_blank' }, '👁')));
-      }));
-      page.appendChild(h('div', { class: 'card', style: { marginTop: '16px' } }, h('div', { class: 'card-h' }, h('h3', null, 'Steps'), h('a', { class: 'small', href: '#/analytics?funnel=' + f.id }, 'Full analytics →')), h('div', { class: 'card-b' }, flow)));
+        kpi('Conversion', a.totals.conversion + '%', 'leads ÷ visitors'), kpi('Pages', f.steps.length, f.format ? 'format: ' + f.format : '')));
+      // funnel flow canvas (Start → pages → paths → actions)
+      var flowBox = h('div');
+      page.appendChild(h('div', { class: 'card', style: { marginTop: '16px' } },
+        h('div', { class: 'card-h' }, h('div', null, h('h3', null, 'Funnel flow'), h('div', { class: 'muted small' }, 'Hover a page to edit it. Click a path or action to change where visitors go and what happens when they opt in. Drag the background to pan.')),
+          h('a', { class: 'small', href: '#/analytics?funnel=' + f.id }, 'Full analytics →')),
+        h('div', { class: 'card-b' }, flowBox)));
+      Flow.render(flowBox, f, a.steps, function () { thumbCache = {}; route(); });
       page.appendChild(settingsCard(f));
     }).catch(fail(page));
   }
+  function toLocalInput(iso) { var d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
   function settingsCard(f) {
     var name = h('input', { class: 'inp', value: f.name }), slug = h('input', { class: 'inp', value: f.slug });
     var hook = h('input', { class: 'inp', value: f.webhook_url || '', placeholder: 'https://hooks.zapier.com/…' });
+    var exp = h('input', { class: 'inp', type: 'datetime-local', value: f.expires_at ? toLocalInput(f.expires_at) : '' });
+    var expUrl = h('input', { class: 'inp', value: f.expired_url || '', placeholder: 'https://… (optional, otherwise shows "This offer has ended")' });
     var head = h('textarea', { class: 'inp', rows: 4, placeholder: '<!-- Meta Pixel, Google Analytics, etc. -->', style: { fontFamily: 'ui-monospace,monospace' } }); head.value = f.head_code || '';
     var body = h('textarea', { class: 'inp', rows: 3, placeholder: '<!-- chat widget, etc. -->', style: { fontFamily: 'ui-monospace,monospace' } }); body.value = f.body_code || '';
     function saveS() {
-      api('PUT', '/funnels/' + f.id, { name: name.value, slug: slug.value, webhook_url: hook.value, head_code: head.value, body_code: body.value })
+      api('PUT', '/funnels/' + f.id, { name: name.value, slug: slug.value, webhook_url: hook.value, head_code: head.value, body_code: body.value, expires_at: exp.value ? new Date(exp.value).toISOString() : '', expired_url: expUrl.value })
         .then(function (r) { UI.toast('Settings saved'); if (r.funnel.slug !== slug.value) UI.toast('URL adjusted to /f/' + r.funnel.slug); route(); }).catch(function (e) { UI.toast(e.message, true); });
     }
     return h('div', { class: 'card', style: { marginTop: '16px' } }, h('div', { class: 'card-h' }, h('h3', null, 'Funnel settings'), h('button', { class: 'btn pri sm', onclick: saveS }, 'Save settings')),
@@ -220,7 +220,10 @@
         h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Funnel name'), name),
           h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Public URL'), h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('span', { class: 'muted small' }, location.origin + '/f/'), slug)),
           h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Webhook (Zapier, Make, n8n, your CRM)'), hook,
-            h('div', { class: 'help' }, 'Every new or updated lead is POSTed here as JSON.'))),
+            h('div', { class: 'help' }, 'Every new or updated lead is POSTed here as JSON.')),
+          h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Funnel expiry (optional)'), exp,
+            h('div', { class: 'help' }, 'After this date and time the funnel closes for visitors. You can still preview it.')),
+          h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'When expired, send visitors to'), expUrl)),
         h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Tracking code in <head> (live pages only)'), head),
           h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Code before </body>'), body))),
         h('div', { class: 'row', style: { borderTop: '1px solid var(--line2)', paddingTop: '14px', marginTop: '4px' } }, h('div', { class: 'grow muted small' }, 'Deleting a funnel removes its pages and analytics. Captured leads are kept.'),

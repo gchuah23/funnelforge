@@ -44,6 +44,25 @@ test('setup, create every format, publish, capture and merge leads', async () =>
   assert.equal(leads.leads[0].utm.utm_source, 'ig');
   const a = (await call('GET', '/api/analytics?funnelId=' + full.id)).body;
   assert.equal(a.totals.leads, 1); assert.equal(a.totals.visitors, 1);
+  // path actions: tag + status run on opt-in
+  const quiz = (await call('GET', '/api/funnels')).body.funnels.find(f => f.format === 'quiz');
+  const qf = (await call('GET', '/api/funnels/' + quiz.id)).body.funnel;
+  const vip = qf.steps.find(s => s.slug === 'vip-call');
+  const q = qf.steps.find(s => s.slug === 'questions');
+  assert.deepEqual(q.settings.paths.map(p => p.target), ['results-optin', 'vip-call'], 'quiz branches by score');
+  const save2 = cookie; cookie = '';
+  await call('POST', '/api/public/lead', { funnelId: qf.id, stepId: vip.id, visitorId: 'v9', pathIndex: 0, data: { name: 'H', email: 'h@x.io', phone: '1' } });
+  cookie = save2;
+  const hot = (await call('GET', '/api/leads?q=h@x.io')).body.leads[0];
+  assert.equal(hot.tags, 'hot-lead'); assert.equal(hot.status, 'qualified');
+  // inserting a page on a path rewires the flow
+  const ins = await call('POST', '/api/funnels/' + qf.id + '/steps', { design: 'bridge-video', insertOn: { stepId: q.id, pathIndex: 0 } });
+  const q2 = ins.body.funnel.steps.find(s => s.slug === 'questions');
+  assert.equal(q2.settings.paths[0].target, ins.body.step.slug);
+  assert.equal(ins.body.step.settings.paths[0].target, 'results-optin');
+  // deleting it heals the path
+  const del = await call('DELETE', '/api/steps/' + ins.body.step.id);
+  assert.equal(del.body.funnel.steps.find(s => s.slug === 'questions').settings.paths[0].target, 'results-optin');
   const csv = await (await fetch(base + '/api/leads.csv', { headers: { cookie } })).text();
   assert.match(csv, /a@x\.io/);
 });

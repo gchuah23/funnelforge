@@ -111,6 +111,44 @@
     UI.toast('Block deleted · Ctrl+Z to undo');
   }
 
+  // ---------- inline text editing (double-click) ----------
+  var INLINE = {
+    heading: [['h1,h2,h3', 'text']], text: [['p', 'text']],
+    hero: [['h1', 'headline'], ['.fr-sub', 'subheadline'], ['.fr-eyebrow', 'eyebrow'], ['.fr-btn', 'buttonText']],
+    button: [['.fr-btn', 'text'], ['.fr-btn-sub', 'sub']], guarantee: [['h3', 'title'], ['p', 'text']],
+    checklist: [['.fr-list-t', 'title']], faq: [['h2', 'title']], form: [['.fr-form-title', 'title']]
+  };
+  function htmlToRich(html) {
+    var t = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p)>\s*<(div|p)[^>]*>/gi, '\n')
+      .replace(/<(strong|b)>(.*?)<\/(strong|b)>/gi, '**$2**').replace(/<(em|i)>(.*?)<\/(em|i)>/gi, '*$2*')
+      .replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, '[$2]($1)').replace(/<[^>]+>/g, '');
+    var ta = document.createElement('textarea'); ta.innerHTML = t; return ta.value.replace(/\u00a0/g, ' ').trim();
+  }
+  function inlineEdit(e) {
+    var sec = e.target.closest('[data-block-id]'); if (!sec) return;
+    var b = findBlock(sec.getAttribute('data-block-id')), map = b && INLINE[b.type]; if (!map) return;
+    var hit = null;
+    map.forEach(function (m) { if (hit) return; var el = e.target.closest(m[0]); if (el && sec.contains(el)) hit = { el: el, key: m[1] }; });
+    if (!hit) return;
+    e.preventDefault();
+    var el = hit.el;
+    sec.removeAttribute('draggable');
+    el.setAttribute('contenteditable', 'true'); el.style.pointerEvents = 'auto'; el.focus();
+    var r = document.createRange(); r.selectNodeContents(el); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    function done(commit) {
+      el.removeEventListener('blur', onBlur); el.removeEventListener('keydown', onKey2);
+      el.removeAttribute('contenteditable');
+      if (commit) {
+        var val = htmlToRich(el.innerHTML);
+        if (val !== b.props[hit.key]) { pushHistory(true); b.props = Object.assign({}, b.props); b.props[hit.key] = val; scheduleSave(); }
+      }
+      renderCanvas(); renderProps();
+    }
+    function onBlur() { done(true); }
+    function onKey2(ev) { if (ev.key === 'Escape') { ev.preventDefault(); done(false); } else if (ev.key === 'Enter' && !ev.shiftKey && hit.key !== 'text') { ev.preventDefault(); el.blur(); } ev.stopPropagation(); }
+    el.addEventListener('blur', onBlur); el.addEventListener('keydown', onKey2);
+  }
+
   // drag & drop
   var drag = null, dropLine = h('div', { class: 'drop-line' });
   function dropIndex(e) {
@@ -125,6 +163,7 @@
       if (!el) return;
       S.sel = el.getAttribute('data-block-id'); S.rtab = 'block'; decorateSelection(); renderProps();
     });
+    page.addEventListener('dblclick', function (e) { inlineEdit(e); });
     page.addEventListener('dragstart', function (e) {
       var el = e.target.closest && e.target.closest('[data-block-id]'); if (!el) return;
       drag = { move: el.getAttribute('data-block-id') }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'move');
@@ -191,10 +230,17 @@
       list.appendChild(it);
     });
     p.appendChild(list);
-    p.appendChild(h('div', { style: { padding: '0 12px 14px' } }, h('button', { class: 'btn sm', style: { width: '100%', justifyContent: 'center' }, onclick: addStepDialog }, '+ Add step')));
+    p.appendChild(h('div', { style: { padding: '0 12px 14px' } }, h('button', { class: 'btn sm', style: { width: '100%', justifyContent: 'center' }, onclick: addStepDialog }, '+ Add page after this one')));
     p.appendChild(h('div', { class: 'help', style: { padding: '0 14px' } }, 'Visitors move through steps in this order. A form or "next step" button sends them to the next one. Drag to reorder.'));
   }
   function addStepDialog() {
+    return save().then(function () {
+      Flow.addPage(S.funnel, { stepId: S.step.id, pathIndex: 0 }, function (step) {
+        api('GET', '/funnels/' + S.funnel.id).then(function (r) { S.funnel = r.funnel; switchStep(step.id, true); });
+      });
+    });
+  }
+  function oldAddStepDialog() {
     var tpls = S.stepTemplates || [], name = h('input', { class: 'inp', placeholder: 'e.g. Upsell' }), choice = 'optin';
     var grid = h('div', { class: 'grid g3', style: { marginTop: '12px' } });
     function draw() {
@@ -239,7 +285,7 @@
       case 'checkbox': el = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!v, onchange: function (e) { set(e.target.checked); } }), f.label); break;
       case 'color': el = colorEditor(v, set); break;
       case 'image': el = imageEditor(v, set); break;
-      case 'action': el = actionEditor(v, set, f.allowMessage); break;
+      case 'action': el = actionEditor(v, set, f.allowMessage, f.allowScore); break;
       case 'list': el = listEditor(f, v || [], set); break;
       case 'fields': el = formFieldsEditor(v || [], set); break;
       default: el = h('div', null, '?');
@@ -275,12 +321,13 @@
       var m = UI.modal('Media library', r.files.length ? g : h('div', { class: 'empty' }, 'No uploads yet.'), { wide: true });
     });
   }
-  function actionEditor(v, set, allowMessage) {
+  function actionEditor(v, set, allowMessage, allowScore) {
     v = Object.assign({ type: 'next' }, v || {});
     var box = h('div');
     function draw() {
       box.innerHTML = '';
-      var opts = [['next', 'Go to next step'], ['step', 'Go to a specific step'], ['url', 'Open a URL']];
+      var opts = [['next', 'Follow Path 1 (default)'], ['path', 'Follow a specific path…'], ['step', 'Jump to a page'], ['url', 'Open a URL']];
+      if (allowScore) opts.push(['score', 'Route by quiz score (path minimum scores)']);
       if (allowMessage) opts.push(['message', 'Show a message (stay on page)']);
       var sel = h('select', { class: 'inp', onchange: function () { v = { type: sel.value, target: '' }; set(v); draw(); } }, opts.map(function (o) { return h('option', { value: o[0] }, o[1]); }));
       sel.value = v.type; box.appendChild(sel);
@@ -289,13 +336,22 @@
           h('option', { value: '' }, 'Choose step…'), S.funnel.steps.map(function (s) { return h('option', { value: s.slug }, s.name + ' (/' + s.slug + ')'); }));
         ss.value = v.target || ''; box.appendChild(ss);
       }
+      var paths = R.getPaths(S.step, S.funnel.steps);
+      var slugName = function (slug) { var t = S.funnel.steps.find(function (s) { return s.slug === slug; }); return t ? t.name : 'funnel ends'; };
+      if (v.type === 'path') {
+        var ps = h('select', { class: 'inp', style: { marginTop: '6px' }, onchange: function () { v.target = +ps.value; set(Object.assign({}, v)); } },
+          paths.map(function (p, i) { return h('option', { value: i }, (p.name || 'Path ' + (i + 1)) + ' → ' + slugName(p.target)); }));
+        ps.value = String(+v.target || 0); box.appendChild(ps);
+        box.appendChild(h('div', { class: 'help' }, 'Add or edit paths in the funnel flow view.'));
+      }
+      if (v.type === 'score') box.appendChild(h('div', { class: 'help' }, paths.map(function (p) { return (p.name || 'Path') + ': score ≥ ' + (+p.minScore || 0) + ' → ' + slugName(p.target); }).join(' · ')));
       if (v.type === 'url') {
         var u = h('input', { class: 'inp', style: { marginTop: '6px' }, placeholder: 'https://', value: v.target || '', oninput: function () { v.target = u.value; set(Object.assign({}, v)); } });
         box.appendChild(u);
       }
       if (v.type === 'next') {
-        var idx = S.funnel.steps.findIndex(function (s) { return s.id === S.step.id; }), nx = S.funnel.steps[idx + 1];
-        box.appendChild(h('div', { class: 'help' }, nx ? '→ ' + nx.name : '⚠ This is the last step. Add another step or choose a URL.'));
+        var p0 = paths[0];
+        box.appendChild(h('div', { class: 'help' }, p0 && p0.target ? '→ ' + slugName(p0.target) : '⚠ Path 1 ends the funnel. Connect a page in the flow view or choose a URL.'));
       }
     }
     draw(); return box;
@@ -386,7 +442,7 @@
     var nm = h('input', { class: 'inp', value: s.name, onchange: function () { stepUpdate({ name: nm.value }); } });
     var sl = h('input', { class: 'inp', value: s.slug, onchange: function () { stepUpdate({ slug: sl.value }).then(function (r) { if (r) sl.value = r.step.slug; renderProps(); }); } });
     var tp = h('select', { class: 'inp', onchange: function () { stepUpdate({ type: tp.value }); } },
-      [['page', 'Page'], ['optin', 'Opt-in'], ['sales', 'Sales'], ['checkout', 'Order form'], ['quiz', 'Quiz / survey'], ['application', 'Application'], ['webinar', 'Webinar'], ['booking', 'Booking'], ['thankyou', 'Thank you']].map(function (o) { return h('option', { value: o[0] }, o[1]); }));
+      [['optin', 'Opt-in'], ['form', 'Form'], ['webinar', 'Webinar'], ['launch', 'Launch'], ['bridge', 'Bridge'], ['sales', 'Sales'], ['checkout', 'Checkout'], ['upsell', 'Upsell'], ['booking', 'Booking'], ['thankyou', 'Thank you'], ['custom', 'Custom'], ['page', 'Page (legacy)'], ['quiz', 'Quiz (legacy)'], ['application', 'Application (legacy)']].map(function (o) { return h('option', { value: o[0] }, o[1]); }));
     tp.value = s.type;
     box.appendChild(h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Name'), nm));
     box.appendChild(h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'URL path'), sl, h('div', { class: 'help' }, h('a', { href: url + '?preview=1', target: '_blank' }, url))));
@@ -446,14 +502,16 @@
       save().then(function () { return api('PUT', '/funnels/' + f.id, { status: f.status === 'published' ? 'draft' : 'published' }); })
         .then(function (r) { S.funnel.status = r.funnel.status; renderTop(); UI.toast(r.funnel.status === 'published' ? '🎉 Funnel is live!' : 'Funnel unpublished'); });
     } }, f.status === 'published' ? 'Unpublish' : '🚀 Publish');
-    top.appendChild(h('a', { class: 'btn ghost sm', href: '#/funnels/' + f.id, title: 'Back to funnel overview' }, '← Back'));
+    top.appendChild(h('a', { class: 'btn ghost sm', href: '#/funnels/' + f.id, title: 'Back to the funnel flow' }, '← Flow'));
     top.appendChild(h('div', { class: 'fname', title: f.name }, f.name));
     top.appendChild(UI.statusPill(f.status));
     top.appendChild(h('span', { class: 'muted small' }, '/ ' + S.step.name));
     top.appendChild(h('div', { class: 'grow' }));
+    var dev = function (d) { return function () { S.device = d; S.ui.canvas.classList.remove('mobile', 'tablet'); if (d !== 'desktop') S.ui.canvas.classList.add(d); renderTop(); }; };
     top.appendChild(h('div', { class: 'seg' },
-      h('button', { class: S.device === 'desktop' ? 'on' : '', title: 'Desktop', onclick: function () { S.device = 'desktop'; S.ui.canvas.classList.remove('mobile'); renderTop(); } }, '🖥 Desktop'),
-      h('button', { class: S.device === 'mobile' ? 'on' : '', title: 'Mobile', onclick: function () { S.device = 'mobile'; S.ui.canvas.classList.add('mobile'); renderTop(); } }, '📱 Mobile')));
+      h('button', { class: S.device === 'desktop' ? 'on' : '', title: 'Desktop', onclick: dev('desktop') }, '🖥'),
+      h('button', { class: S.device === 'tablet' ? 'on' : '', title: 'Tablet', onclick: dev('tablet') }, '▭'),
+      h('button', { class: S.device === 'mobile' ? 'on' : '', title: 'Mobile', onclick: dev('mobile') }, '📱')));
     top.appendChild(h('button', { class: 'btn ghost sm', title: 'Undo (Ctrl+Z)', onclick: undo }, '↶'));
     top.appendChild(h('button', { class: 'btn ghost sm', title: 'Redo (Ctrl+Shift+Z)', onclick: redo }, '↷'));
     S.ui.save = h('span', { class: 'save-state' }, S.dirty ? 'Unsaved…' : 'All changes saved');
@@ -466,7 +524,7 @@
   // ---------- keyboard ----------
   function onKey(e) {
     if (!S) return;
-    var typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    var typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
     var mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); S.dirty = true; save(); return; }
     if (typing) return;

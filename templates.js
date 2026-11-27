@@ -139,7 +139,7 @@ const FORMATS = [
         B('testimonials'),
         B('footer')
       ] },
-      { name: 'Application: about you', slug: 'step-1', type: 'application', blocks: [
+      { name: 'Application: about you', slug: 'step-1', type: 'form', blocks: [
         B('progress', {}, { padY: 32 }),
         B('heading', { text: 'Tell us about you', level: 'h2' }),
         B('form', { buttonText: 'Next step →', privacy: '', fields: [
@@ -149,7 +149,7 @@ const FORMATS = [
           { name: 'website', label: 'Website', type: 'url', required: false }
         ] })
       ] },
-      { name: 'Application: your business', slug: 'step-2', type: 'application', blocks: [
+      { name: 'Application: your business', slug: 'step-2', type: 'form', blocks: [
         B('progress', {}, { padY: 32 }),
         B('heading', { text: 'About your business', level: 'h2' }),
         B('form', { buttonText: 'Submit application →', privacy: '', fields: [
@@ -176,15 +176,25 @@ const FORMATS = [
         B('stats', { items: [{ value: '48,210', label: 'Quizzes taken' }, { value: '2 min', label: 'To complete' }, { value: '100%', label: 'Free' }] }),
         B('footer')
       ] },
-      { name: 'Questions', slug: 'questions', type: 'quiz', blocks: [
+      { name: 'Questions', slug: 'questions', type: 'form', blocks: [
         B('quiz', { questions: [
           { q: 'How do you get most of your customers today?', options: 'Word of mouth|1\nSocial media|3\nPaid ads|5\nSEO / content|4' },
           { q: 'How many leads do you get per month?', options: 'Fewer than 10|1\n10–50|3\n50–200|5\n200+|7' },
           { q: 'Do you have an email list?', options: 'No|0\nYes, but I rarely email|2\nYes, I email weekly|5' },
           { q: 'What would you most like to improve?', options: 'Getting traffic|1\nConverting visitors|3\nSelling higher-ticket offers|5' }
-        ] }, { padY: 64 })
+        ], onComplete: { type: 'score' } }, { padY: 64 })
+      ], paths: [
+        { name: 'Most people', minScore: 0, target: 'results-optin', actions: [] },
+        { name: 'Hot leads (score 16+)', minScore: 16, target: 'vip-call', actions: [] }
       ] },
-      { name: 'Get results', slug: 'results-optin', type: 'optin', blocks: [
+      { name: 'VIP: book a call', slug: 'vip-call', type: 'booking', blocks: [
+        B('heading', { sub: 'YOU QUALIFY', text: 'You are ready to scale. Let us map it out together.', level: 'h1' }, { padY: 64 }),
+        B('form', { title: 'Request your free strategy call', buttonText: 'Request my call', fields: [
+          { name: 'name', label: 'Name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'phone', label: 'Phone / WhatsApp', type: 'tel', required: true }
+        ], onSubmit: { type: 'message' }, message: 'Thanks! We will contact you within 24 hours to book your call.' }),
+        B('footer')
+      ], paths: [{ name: 'After request', target: null, actions: [{ type: 'tag', value: 'hot-lead' }, { type: 'status', value: 'qualified' }] }] },
+      { name: 'Get results', slug: 'results-optin', type: 'optin', paths: [{ name: 'After opt-in', target: 'result', actions: [{ type: 'tag', value: 'quiz-lead' }] }], blocks: [
         B('heading', { sub: 'ALMOST DONE', text: 'Your results are ready!', level: 'h1' }, { padY: 56 }),
         B('text', { text: 'Where should we send your personalised growth plan?' }),
         B('form', { buttonText: 'Show my results →' })
@@ -197,7 +207,7 @@ const FORMATS = [
         ] }, { padY: 72 }),
         B('button', { text: 'Book a free strategy session', action: { type: 'url', target: 'https://calendly.com' } }),
         B('footer')
-      ] }
+      ], paths: [{ name: 'Funnel ends', target: null, actions: [] }] }
     ]
   },
   {
@@ -274,7 +284,7 @@ const FORMATS = [
     description: 'Ask your audience what they want, collect answers and contact details.',
     goal: 'Feedback & insights', theme: { primary: '#0891b2', font: 'Inter', headingFont: 'Inter', surface: '#ecfeff' },
     steps: () => [
-      { name: 'Survey', slug: 'survey', type: 'quiz', blocks: [
+      { name: 'Survey', slug: 'survey', type: 'form', blocks: [
         B('heading', { sub: 'QUICK SURVEY', text: 'Help us build what you need', level: 'h1' }, { padY: 56 }),
         B('text', { text: '3 questions, 60 seconds. Get a $10 coupon as a thank-you.' }),
         B('quiz', { questions: [
@@ -313,7 +323,7 @@ const FORMATS = [
     description: 'A two-step funnel (page + thank you) with nothing on it. Build anything.',
     goal: 'Anything', theme: {},
     steps: () => [
-      { name: 'Landing page', slug: 'home', type: 'page', blocks: [B('heading', { text: 'Your headline', level: 'h1' }, { padY: 80 }), B('form')] },
+      { name: 'Landing page', slug: 'home', type: 'optin', blocks: [B('heading', { text: 'Your headline', level: 'h1' }, { padY: 80 }), B('form')] },
       { name: 'Thank you', slug: 'thank-you', type: 'thankyou', blocks: [B('heading', { text: 'Thank you!', level: 'h1' }, { padY: 80 })] }
     ]
   }
@@ -334,6 +344,87 @@ const STEP_TEMPLATES = {
   upsell: { name: 'Upsell / one-time offer', type: 'sales', blocks: () => [B('heading', { sub: 'WAIT!', text: 'Special one-time offer', level: 'h1' }), B('countdown'), B('checklist'), B('button', { text: 'Yes, add this to my order' }), B('button', { text: 'No thanks', variant: 'outline', size: 'md' }), B('footer')] }
 };
 
+
+// ---------- Page types & page design library (Funnelr-style "Add → Page") ----------
+const PAGE_TYPES = [
+  { id: 'optin', name: 'Opt-in', icon: '👤', help: 'Capture a name and email' },
+  { id: 'form', name: 'Form', icon: '📝', help: 'Longer forms, surveys and quizzes' },
+  { id: 'webinar', name: 'Webinar', icon: '📡', help: 'Registration, waiting room, replay' },
+  { id: 'launch', name: 'Launch', icon: '🚀', help: 'Pre-launch video series' },
+  { id: 'bridge', name: 'Bridge', icon: '🔗', help: 'Warm visitors up before an offer' },
+  { id: 'sales', name: 'Sales', icon: '💲', help: 'Sell a product or program' },
+  { id: 'checkout', name: 'Checkout', icon: '🛒', help: 'Collect order details, link to payment' },
+  { id: 'upsell', name: 'Upsell', icon: '⬆️', help: 'One-time offer after purchase' },
+  { id: 'booking', name: 'Booking', icon: '📅', help: 'Book a call or appointment' },
+  { id: 'thankyou', name: 'Thank you', icon: '✅', help: 'Confirm and point to the next step' },
+  { id: 'custom', name: 'Custom', icon: '📄', help: 'Start from a blank page' }
+];
+const soon = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 16);
+const D = (id, type, name, blocks, category) => ({ id, type, name, category: category || type, blocks });
+const PAGE_DESIGNS = [
+  // Opt-in
+  D('optin-classic', 'optin', 'Classic centered', () => [B('hero', { buttonText: '' }, { padY: 64 }), B('form'), B('checklist'), B('footer')]),
+  D('optin-split', 'optin', 'Split with columns', () => [
+    B('heading', { sub: 'FREE GUIDE', text: 'Get the guide that shows you exactly what to do next', level: 'h1' }, { align: 'left', padY: 56, width: 'wide' }),
+    B('columns', { valign: 'center', items: [
+      { image: '', heading: 'What you will get', text: '✓ The step-by-step framework\n✓ Real examples you can copy\n✓ A 1-page checklist', buttonText: '' },
+      { image: '', heading: '', text: '', buttonText: '' }] }),
+    B('form', { title: 'Send me the guide' }), B('testimonials'), B('footer')]),
+  D('optin-dark', 'optin', 'Bold dark', () => [B('hero', { eyebrow: 'FREE TRAINING', buttonText: '' }, dark('#0f172a')), B('form', {}, { bg: '#0f172a', padY: 8 }), B('stats', {}, { padY: 48 }), B('footer')]),
+  D('optin-minimal', 'optin', 'Minimal one-field', () => [B('heading', { text: 'Join 10,000+ subscribers', level: 'h1' }, { padY: 96 }), B('text', { text: 'One email a week. Practical, short, useful.' }), B('form', { card: false, buttonText: 'Subscribe', fields: [{ name: 'email', label: '', type: 'email', required: true, placeholder: 'you@example.com' }] })]),
+  // Form
+  D('form-application', 'form', 'Application form', () => [B('progress'), B('heading', { text: 'Tell us about you' }), B('form', { buttonText: 'Continue →', privacy: '', fields: [
+    { name: 'name', label: 'Full name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'phone', label: 'Phone', type: 'tel', required: true },
+    { name: 'goal', label: 'What is your main goal?', type: 'textarea', required: true }, { name: 'budget', label: 'Budget', type: 'select', required: false, options: 'Under $1k\n$1k–$5k\n$5k+' }] })]),
+  D('form-quiz', 'form', 'Scored quiz', () => [B('quiz', { onComplete: { type: 'score' } }, { padY: 64 })]),
+  D('form-survey', 'form', 'Survey', () => [B('heading', { sub: 'QUICK SURVEY', text: 'Help us help you', level: 'h1' }, { padY: 56 }), B('quiz', { questions: [{ q: 'What do you need most right now?', options: 'More leads\nMore sales\nMore time' }, { q: 'How did you hear about us?', options: 'Social media\nA friend\nSearch' }] })]),
+  // Webinar
+  D('webinar-register', 'webinar', 'Registration', () => [B('hero', { eyebrow: 'FREE LIVE TRAINING', buttonText: '' }, dark('#111827')), B('countdown', { label: 'Starts in', mode: 'date', date: soon(5) }, { padY: 32 }), B('checklist'), B('form', { title: 'Save my seat', buttonText: 'Register now →' }), B('footer')]),
+  D('webinar-waiting', 'webinar', 'Waiting room', () => [B('heading', { sub: 'WAITING ROOM', text: 'The training starts soon. Stay on this page.', level: 'h1' }, { padY: 64 }), B('countdown', { label: 'We go live in', mode: 'date', date: soon(1) }), B('video', { caption: 'Watch this while you wait' }), B('checklist', { title: 'Get ready:', items: 'Grab a notebook\nClose other tabs\nStay to the end for the bonus' })], 'Webinar waiting room'),
+  D('webinar-replay', 'webinar', 'Replay', () => [B('heading', { sub: 'REPLAY', text: 'Watch the replay', level: 'h1' }, { padY: 48 }), B('video'), B('countdown', { label: 'Replay disappears in', mode: 'evergreen', minutes: 2880 }), B('pricing'), B('guarantee'), B('footer')], 'Webinar replay'),
+  D('webinar-late', 'webinar', 'Missed it / late', () => [B('heading', { text: 'You just missed the live session', level: 'h1' }, { padY: 80 }), B('text', { text: 'Good news: the replay is available for a limited time.' }), B('button', { text: 'Watch the replay →' }), B('footer')], 'Webinar late'),
+  // Launch
+  D('launch-video', 'launch', 'Launch video', () => [B('progress', { label: 'Video 1 of 3', percent: 33 }, { padY: 32 }), B('heading', { text: 'Video 1: The opportunity', level: 'h1' }), B('video'), B('text', { text: 'Leave a comment below with your biggest takeaway.' }), B('button', { text: 'Unlock video 2 →' }), B('footer')]),
+  D('launch-cards', 'launch', 'Video series hub', () => [B('heading', { sub: 'FREE VIDEO SERIES', text: 'Watch all 3 videos', level: 'h1' }, { padY: 56 }), B('video'), B('columns', { card: true, items: [
+    { heading: 'Video 1', text: 'The opportunity', buttonText: 'Watch' }, { heading: 'Video 2', text: 'The method', buttonText: 'Watch' }, { heading: 'Video 3', text: 'The plan', buttonText: 'Watch' }] }), B('footer')]),
+  // Bridge
+  D('bridge-video', 'bridge', 'Video bridge', () => [B('heading', { sub: 'BEFORE YOU GO…', text: 'Watch this 3-minute video first', level: 'h1' }, { padY: 56 }), B('video'), B('button', { text: 'Yes, show me the offer →', size: 'xl' }), B('footer')]),
+  D('bridge-story', 'bridge', 'Story bridge', () => [B('heading', { text: 'How I went from stuck to fully booked', level: 'h1' }, { padY: 64 }),
+    B('text', { text: 'Two years ago I was exactly where you are now…\n\nThen I found a simple system that changed everything. Here is what happened next.', size: 'lg' }), B('image'), B('button', { text: 'Show me the system →' }), B('footer')]),
+  // Sales
+  D('sales-long', 'sales', 'Long-form sales', () => [B('hero', { eyebrow: 'NEW PROGRAM' }, { padY: 80 }), B('video'), B('features'), B('testimonials'), B('pricing'), B('guarantee'), B('faq'), B('button', { text: 'Get instant access →', size: 'xl' }), B('footer')]),
+  D('sales-vsl', 'sales', 'Short video sales letter', () => [B('heading', { text: 'Watch this short video to see how it works', level: 'h1' }, { padY: 48 }), B('video'), B('button', { text: 'Buy now: $47', size: 'xl', sub: 'Instant access · 30-day guarantee' }), B('guarantee'), B('footer')]),
+  D('sales-product', 'sales', 'Product with columns', () => [B('columns', { valign: 'center', items: [
+    { image: '', heading: 'The Complete Toolkit', text: 'Everything you need to launch in 30 days.\n\n**$97** one-time', buttonText: 'Buy now →', action: { type: 'next' } },
+    { image: '', heading: '', text: '' }] }, { padY: 64 }), B('features'), B('testimonials'), B('faq'), B('footer')]),
+  // Checkout
+  D('checkout-simple', 'checkout', 'Order form', () => [B('progress', { label: 'Step 2 of 3 · Your details', percent: 66 }, { padY: 32 }), B('heading', { text: 'Complete your order' }),
+    B('form', { buttonText: 'Continue to secure payment →', onSubmit: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' }, privacy: 'Payments are processed securely by Stripe.', fields: [
+      { name: 'name', label: 'Full name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'phone', label: 'Phone', type: 'tel', required: false }] }), B('guarantee'), B('footer')]),
+  D('checkout-summary', 'checkout', 'Order summary + form', () => [B('heading', { text: 'Checkout', level: 'h1' }, { padY: 40 }), B('columns', { card: true, items: [
+    { heading: 'Your order', text: '**The Complete Toolkit**\nLifetime access\n\nTotal: **$97**', buttonText: '' }, { heading: 'What happens next', text: 'Enter your details, pay securely, and get instant access by email.', buttonText: '' }] }),
+    B('form', { buttonText: 'Pay now →', onSubmit: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }), B('footer')]),
+  // Upsell
+  D('upsell-oto', 'upsell', 'One-time offer', () => [B('progress', { label: 'Wait! Your order is not complete…', percent: 80 }, { padY: 24 }), B('heading', { sub: 'ONE-TIME OFFER', text: 'Add the Pro Pack for just $27', level: 'h1' }), B('countdown', { mode: 'evergreen', minutes: 15 }), B('checklist'),
+    B('button', { text: 'Yes, add it to my order', size: 'xl', action: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }), B('button', { text: 'No thanks', variant: 'outline', size: 'md' }, { padY: 0 }), B('footer')]),
+  D('upsell-downsell', 'upsell', 'Downsell', () => [B('heading', { text: 'Not ready? Get the lite version for $9', level: 'h1' }, { padY: 64 }), B('checklist', { items: 'The core templates\nThe quick-start video' }), B('button', { text: 'Yes, I want the lite version', action: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }), B('button', { text: 'No thanks', variant: 'outline', size: 'md' }, { padY: 0 }), B('footer')]),
+  // Booking
+  D('booking-calendar', 'booking', 'Calendar embed', () => [B('heading', { sub: 'RESERVE YOUR SPOT', text: 'Book a call', level: 'h1' }, { padY: 56 }), B('text', { text: 'Pick a time that works for you.' }), B('embed', { html: '<!-- Paste your Calendly / Cal.com embed code here -->\n<div style="padding:60px;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b">Booking calendar goes here</div>' }), B('footer')]),
+  D('booking-request', 'booking', 'Request a call', () => [B('hero', { eyebrow: 'FREE CONSULTATION', headline: 'Book your free strategy call', buttonText: '' }, { padY: 56 }), B('form', { buttonText: 'Request my call', fields: [
+    { name: 'name', label: 'Name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'phone', label: 'Phone', type: 'tel', required: true },
+    { name: 'time', label: 'Best time to call', type: 'radio', required: true, options: 'Morning\nAfternoon\nEvening' }] }), B('testimonials'), B('footer')]),
+  // Thank you
+  D('thankyou-simple', 'thankyou', 'Simple', () => [B('heading', { text: 'Thank you! 🎉', level: 'h1' }, { padY: 96 }), B('text', { text: 'Check your inbox for the next steps.' }), B('footer')]),
+  D('thankyou-steps', 'thankyou', 'Next steps', () => [B('heading', { text: 'You are in! Do these 3 things now', level: 'h1' }, { padY: 64 }), B('columns', { card: true, items: [
+    { heading: '1. Check your email', text: 'Your access link is on its way.' }, { heading: '2. Join the community', text: 'Meet others on the same journey.', buttonText: 'Join', action: { type: 'url', target: 'https://example.com' } }, { heading: '3. Book onboarding', text: 'Get set up in 15 minutes.', buttonText: 'Book', action: { type: 'url', target: 'https://calendly.com' } }] }), B('footer')]),
+  D('thankyou-download', 'thankyou', 'Download', () => [B('heading', { text: 'Your download is ready', level: 'h1' }, { padY: 80 }), B('button', { text: '⬇ Download now', size: 'xl', action: { type: 'url', target: 'https://example.com/file.pdf' } }), B('video', { caption: 'A quick welcome message' }), B('footer')]),
+  // Custom
+  D('custom-blank', 'custom', 'Blank page', () => []),
+  D('custom-starter', 'custom', 'Starter layout', () => [B('heading', { text: 'Your headline', level: 'h1' }, { padY: 80 }), B('text'), B('button'), B('footer')])
+];
+function getDesign(id) { return PAGE_DESIGNS.find(d => d.id === id) || null; }
+function listDesigns() { return PAGE_DESIGNS.map(d => ({ id: d.id, type: d.type, name: d.name, category: d.category, blocks: d.blocks() })); }
+
 function listFormats() {
   return FORMATS.map(f => {
     const steps = f.steps();
@@ -343,4 +434,4 @@ function listFormats() {
 }
 function getFormat(id) { return FORMATS.find(f => f.id === id); }
 
-module.exports = { FORMATS, STEP_TEMPLATES, listFormats, getFormat };
+module.exports = { FORMATS, STEP_TEMPLATES, PAGE_TYPES, PAGE_DESIGNS, getDesign, listDesigns, listFormats, getFormat };
