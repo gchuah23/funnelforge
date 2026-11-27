@@ -94,6 +94,7 @@ Text supports **bold**, *italic* and [links](https://...).
 
 ## Honesty
 - Never invent testimonials, reviews, statistics, sales numbers, awards, credentials or quotes. Where social proof belongs, use a testimonials or stats block with clearly marked placeholders like "[Reader quote]" / "[Name]", or leave it out.
+- If the brief includes a webinar plan: 'Sell directly' means offer buttons on the live/replay pages; 'Book a call' means a shorter webinar whose paths lead to an application and booking page. Build the registration headline from the one-sentence promise, speak to the stuck problem and what they already tried, and use the search-bar phrase in the hook.
 - Use facts only from the brief. Mark anything the person must supply in [square brackets].
 - Links you are not given: use https://YOUR-LINK-<what-it-is> so they are easy to find and replace.
 

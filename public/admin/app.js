@@ -441,13 +441,45 @@
       var style = h('select', { class: 'inp' }, h('option', { value: '' }, 'Let the AI choose colours'), styles.map(function (x) { return h('option', { value: x.id }, x.name); }));
       var model = h('select', { class: 'inp' }, st.models.map(function (m) { return h('option', { value: m.id }, m.name); })); model.value = st.model;
       var status = h('div', { class: 'help' }, 'Include who it is for, what you offer (prices, links), the pages you want and the tone. Everything comes back as a draft: nothing is published.');
-      var m = UI.modal('✨ Write a funnel with AI', h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Describe your funnel'), brief),
+      // optional webinar planner: one page of answers that become part of the brief
+      var PLAN = [
+        ['model', 'How will people buy?', 'select', ['', 'Sell directly: they buy from links on the webinar pages', 'Book a call: a shorter webinar, then they book a call with me', 'Not sure yet: suggest one']],
+        ['offer', 'What are you selling?', 'text', 'Course, coaching, book, service, software…'],
+        ['result', 'What result does it get people?', 'text', ''],
+        ['price', 'What does it cost?', 'text', 'A guess is fine'],
+        ['gets', 'What do they get when they buy? (three things, one per line)', 'area', '1.\n2.\n3.'],
+        ['who', 'Who exactly is it for?', 'text', 'Who they are and what stage they are at'],
+        ['problem', 'What main problem keeps them stuck?', 'text', ''],
+        ['tried', 'What have they already tried that did not work?', 'text', ''],
+        ['search', 'What would they type into a search bar at midnight?', 'text', ''],
+        ['promise', 'Your one-sentence promise', 'text', 'I help ___ get ___ without ___.']
+      ];
+      var saved = {}; try { saved = JSON.parse(localStorage.getItem('ff-webinar-plan') || '{}'); } catch (e) {}
+      var planInputs = {};
+      var planFields = PLAN.map(function (q) {
+        var el = q[2] === 'select' ? h('select', { class: 'inp' }, q[3].map(function (o) { return h('option', { value: o }, o || 'Choose…'); }))
+          : q[2] === 'area' ? h('textarea', { class: 'inp', rows: 3, placeholder: q[3] }) : h('input', { class: 'inp', placeholder: q[3] });
+        el.value = saved[q[0]] || ''; planInputs[q[0]] = el;
+        return h('div', { class: 'fld' }, h('label', { class: 'lbl' }, q[1]), el);
+      });
+      var planBox = h('details', { class: 'ai-plan' }, h('summary', null, '🎤 Plan your webinar on one page (optional)'),
+        h('div', { class: 'help', style: { margin: '6px 0 10px' } }, 'Messy answers are fine. They are added to your description so the AI builds the title, hook and offer around them. Check: is the promise one result, would your ideal person stop scrolling for it, and can you show it is possible?'),
+        h('div', { class: 'grid g2' }, planFields));
+      if (Object.keys(saved).some(function (k) { return saved[k]; })) planBox.open = true;
+      function planText() {
+        var v = {}, out = [];
+        PLAN.forEach(function (q) { v[q[0]] = planInputs[q[0]].value.trim(); });
+        try { localStorage.setItem('ff-webinar-plan', JSON.stringify(v)); } catch (e) {}
+        PLAN.forEach(function (q) { if (v[q[0]]) out.push('- ' + q[1].replace(/ \(.*\)$/, '') + ' ' + v[q[0]].replace(/\n/g, '; ')); });
+        return out.length ? '\n\nWebinar plan (my own answers; use these facts, build the title, hook and promise from them):\n' + out.join('\n') : '';
+      }
+      var m = UI.modal('✨ Write a funnel with AI', h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Describe your funnel'), brief), planBox,
         h('div', { class: 'grid g2' }, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Style'), style), h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Model'), model)), status), {
         wide: true,
         actions: [{ label: 'Cancel' }, { label: '✨ Write my funnel', cls: 'pri', onClick: function () {
           var btn = m.el.querySelector('.modal-f .pri'); btn.disabled = true; btn.textContent = 'Writing… (about a minute)';
           status.textContent = 'Claude is planning the pages, writing the copy and wiring up the paths…';
-          api('POST', '/ai/funnel', { brief: brief.value, style: style.value || undefined, model: model.value }).then(function (r) {
+          api('POST', '/ai/funnel', { brief: (brief.value.trim() || 'A webinar funnel.') + planText(), style: style.value || undefined, model: model.value }).then(function (r) {
             m.close(); UI.toast('Draft funnel written. Review every page before publishing.'); location.hash = '#/funnels/' + r.funnel.id;
           }).catch(function (e) { btn.disabled = false; btn.textContent = '✨ Write my funnel'; status.textContent = e.message; UI.toast(e.message, true); });
           return false;

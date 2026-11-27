@@ -468,6 +468,23 @@ const FORMATS = [
   }
 ];
 
+// Sample pictures for the formats' pages, so each funnel shows its layout before you add your own
+const FORMAT_PICS = { 'lead-magnet': 'book', webinar: 'stage', 'webinar-call': 'portrait', launch: 'stage', vsl: 'stage', 'vsl-call': 'portrait', bridge: 'journey', 'bridge-call': 'portrait',
+  sales: 'product', tripwire: 'product', application: 'portrait', quiz: 'journey', consultation: 'portrait', waitlist: 'product', challenge: 'community', coupon: 'product' };
+const COL_PICS = ['stage', 'journey', 'product', 'community'];
+FORMATS.forEach(f => {
+  const pic = FORMAT_PICS[f.id]; if (!pic) return;
+  const src = '/samples/' + pic + '.svg', orig = f.steps;
+  f.steps = () => orig().map((st, si) => {
+    st.blocks.forEach(b => {
+      if (b.type === 'hero' && !b.props.image && si === 0) { b.props.image = src; b.props.layout = 'split'; b.style.width = 'wide'; }
+      if (b.type === 'video' && !b.props.url && !b.props.poster) b.props.poster = src;
+      if (b.type === 'columns' && b.props.items.length >= 3 && !b.props.items.some(i => i.image)) b.props.items.forEach((i, k) => { i.image = '/samples/' + COL_PICS[k % 4] + '.svg'; });
+    });
+    return st;
+  });
+});
+
 // Single-page "step templates" for adding a step to an existing funnel
 const STEP_TEMPLATES = {
   blank: { name: 'Blank page', type: 'page', blocks: () => [] },
