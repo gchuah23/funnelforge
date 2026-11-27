@@ -141,3 +141,13 @@ test/api.test.js          End-to-end API test
 ## Not included yet
 
 These would be natural next steps: custom domains per funnel, built-in email sequences and webinar reminders, a hosted live room with timed pop-up offers, native Stripe checkout, A/B page variants, and team members and roles. Funnelr's wider suite (contacts, pipelines, courses, webinars, affiliates, blog, AI agents) is deliberately out of scope.
+
+## Host one funnel as a static site (Netlify, GitHub Pages)
+
+```
+node scripts/export-static.js my-funnel.funnel.json site --form=leads
+```
+
+This writes a folder you can drag onto Netlify (app.netlify.com/drop). All pages, pictures, countdowns, quizzes and the webinar room's waiting/live/late/replay routing work without a server. Because there is no database, lead forms go to Netlify Forms (form name `leads`, or whatever you pass with `--form`). Analytics, path tags and webhooks need the full FunnelForge server.
+
+The builder itself is a Node app with a database, so it needs a Node host with a persistent disk (or your own computer), not static hosting.

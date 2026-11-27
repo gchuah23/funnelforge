@@ -18,10 +18,21 @@
   try { sessionStorage.setItem(utmKey, JSON.stringify(utm)); } catch (e) {}
 
   function post(path, body, beacon) {
+    if (C.staticForm) return path === '/api/public/lead' ? staticLead(body) : Promise.resolve({});
     var url = (C.api || '') + path, data = JSON.stringify(body);
     if (beacon && navigator.sendBeacon) { navigator.sendBeacon(url, new Blob([data], { type: 'application/json' })); return Promise.resolve(); }
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Request failed'); return j; }); });
+  }
+  // static export (e.g. Netlify): send the lead to the host's form handler instead of the FunnelForge API
+  function staticLead(body) {
+    var p = new URLSearchParams();
+    p.append('form-name', C.staticForm);
+    p.append('page', C.stepId || ''); p.append('visitor', body.visitorId || '');
+    Object.keys(body.data || {}).forEach(function (k) { var v = body.data[k]; p.append(k, typeof v === 'object' ? JSON.stringify(v) : v); });
+    Object.keys(body.utm || {}).forEach(function (k) { p.append(k, body.utm[k]); });
+    return fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: p.toString() })
+      .then(function (r) { if (!r.ok) throw new Error('Could not send the form. Please try again.'); return {}; });
   }
   function track(type, extra) {
     if (C.preview) return;
