@@ -169,7 +169,8 @@
       style: { align: 'center', padY: 24, width: 'normal' },
       fields: [
         { key: 'label', label: 'Label', kind: 'text' },
-        { key: 'mode', label: 'Type', kind: 'select', options: [['evergreen', 'Evergreen (per visitor)'], ['date', 'Fixed date & time']] },
+        { key: 'mode', label: 'Type', kind: 'select', options: [['evergreen', 'Evergreen (per visitor)'], ['date', 'Fixed date & time'], ['webinar', 'Until the webinar starts']] },
+        { key: 'advance', label: 'When it reaches zero, go to the next page', kind: 'checkbox' },
         { key: 'minutes', label: 'Evergreen minutes', kind: 'number' },
         { key: 'date', label: 'End date/time (YYYY-MM-DDTHH:MM)', kind: 'text' },
         { key: 'expired', label: 'Text when expired', kind: 'text' }
@@ -355,6 +356,50 @@
     Lora: "'Lora', Georgia, serif",
     System: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
   };
+  // Ready-made styles: applied as a funnel theme when a funnel is created (or from the Theme tab)
+  var STYLES = [
+    { id: 'business', name: 'Business', theme: { primary: '#2563eb', bg: '#ffffff', text: '#0f172a', muted: '#64748b', surface: '#eff6ff', font: 'Inter', headingFont: 'Inter', radius: 10 } },
+    { id: 'fresh', name: 'Fresh', theme: { primary: '#059669', bg: '#ffffff', text: '#14261e', muted: '#5b6b63', surface: '#ecfdf5', font: 'DM Sans', headingFont: 'DM Sans', radius: 14 } },
+    { id: 'personal', name: 'Personal', theme: { primary: '#c2410c', bg: '#fffaf5', text: '#292524', muted: '#78716c', surface: '#fff1e6', font: 'Lora', headingFont: 'Playfair Display', radius: 8 } },
+    { id: 'clean', name: 'Clean', theme: { primary: '#111827', bg: '#ffffff', text: '#111827', muted: '#6b7280', surface: '#f4f4f5', font: 'Inter', headingFont: 'Inter', radius: 6 } },
+    { id: 'bold', name: 'Bold', theme: { primary: '#e11d48', bg: '#ffffff', text: '#18181b', muted: '#71717a', surface: '#fff1f2', font: 'Montserrat', headingFont: 'Montserrat', radius: 12 } },
+    { id: 'pastel', name: 'Pastel', theme: { primary: '#db2777', bg: '#fffafd', text: '#3b0d24', muted: '#8a6b7b', surface: '#fde7f3', font: 'Poppins', headingFont: 'Poppins', radius: 20 } },
+    { id: 'calm', name: 'Calm', theme: { primary: '#0f766e', bg: '#fbfaf7', text: '#1c2b29', muted: '#6b7a77', surface: '#eef5f2', font: 'DM Sans', headingFont: 'Lora', radius: 16 } },
+    { id: 'energy', name: 'Energy', theme: { primary: '#f97316', bg: '#fffbf5', text: '#1c1917', muted: '#78716c', surface: '#ffedd5', font: 'Poppins', headingFont: 'Montserrat', radius: 12 } },
+    { id: 'night', name: 'Night', theme: { primary: '#22d3ee', bg: '#0b1020', text: '#e5e7eb', muted: '#94a3b8', surface: '#131a33', font: 'Inter', headingFont: 'Montserrat', radius: 12 } },
+    { id: 'luxe', name: 'Luxe', theme: { primary: '#b08d57', bg: '#111111', text: '#f5f5f4', muted: '#a8a29e', surface: '#1c1b19', font: 'Lora', headingFont: 'Playfair Display', radius: 4 } }
+  ];
+  // Webinar room routing: paths with a role are taken automatically by schedule
+  var PATH_ROLES = { waiting: 'Before it starts', late: 'Arrives late', replay: 'Replay time' };
+
+  /**
+   * When does the webinar start for this visitor? w = step.settings.webinar
+   *   mode 'fixed': startsAt (local date-time) · 'daily': next HH:MM after registering · 'evergreen': registered + delayMinutes
+   */
+  function webinarStart(w, registeredAt) {
+    var reg = registeredAt || Date.now();
+    if (!w) return null;
+    if (w.mode === 'fixed') return w.startsAt ? new Date(w.startsAt).getTime() : null;
+    if (w.mode === 'daily') {
+      var hm = String(w.time || '19:00').split(':'), d = new Date(reg + (+w.leadMinutes || 15) * 60000);
+      var t = new Date(d); t.setHours(+hm[0] || 0, +hm[1] || 0, 0, 0);
+      if (t.getTime() < d.getTime()) t.setDate(t.getDate() + 1);
+      return t.getTime();
+    }
+    return reg + (+w.delayMinutes || 15) * 60000;
+  }
+  /** Which phase is the webinar in at time `now`? → waiting | live | late | replay | ended */
+  function webinarPhase(w, start, now) {
+    if (start == null) return 'live';
+    var m = 60000, lateAt = start + (+w.lateCutoffMinutes || 15) * m, replayAt = start + (+w.replayAfterMinutes || 120) * m;
+    var endAt = replayAt + (+w.replayHours || 48) * 3600000;
+    if (now < start) return 'waiting';
+    if (now < lateAt) return 'live';
+    if (now < replayAt) return 'late';
+    if (now < endAt) return 'replay';
+    return 'ended';
+  }
+
   var DEFAULT_THEME = { primary: '#4f46e5', bg: '#ffffff', text: '#1f2937', muted: '#6b7280', surface: '#f5f6fb', font: 'Inter', headingFont: 'Inter', radius: 12 };
 
   function fontLink(theme) {
@@ -537,7 +582,8 @@
     countdown: function (p, ctx, b) {
       var u = function (n, l) { return '<div><b data-u="' + n + '">00</b><span>' + l + '</span></div>'; };
       return (p.label ? '<div class="fr-cd-label">' + esc(p.label) + '</div>' : '') +
-        '<div class="fr-cd" data-countdown="' + esc(b.id) + '" data-mode="' + esc(p.mode) + '" data-date="' + esc(p.date) + '" data-minutes="' + (parseInt(p.minutes, 10) || 15) + '" data-expired="' + esc(p.expired) + '">' +
+        '<div class="fr-cd" data-countdown="' + esc(b.id) + '" data-mode="' + esc(p.mode) + '" data-date="' + esc(p.date) + '" data-minutes="' + (parseInt(p.minutes, 10) || 15) + '" data-expired="' + esc(p.expired) + '"' +
+        (p.advance && ctx.mode !== 'edit' ? ' data-go="' + esc(ctx.nextUrl || '') + '"' : '') + '>' +
         u('d', 'Days') + u('h', 'Hours') + u('m', 'Min') + u('s', 'Sec') + '</div>';
     },
     features: function (p) {
@@ -651,13 +697,21 @@
     };
     var paths = getPaths(step, steps);
     ctx.pathUrls = paths.map(function (p) { return p.target ? ctx.urlFor(p.target) : null; });
-    ctx.nextUrl = ctx.pathUrls[0];
+    var mainIdx = paths.findIndex(function (p) { return !p.role; });
+    ctx.nextUrl = ctx.pathUrls[mainIdx < 0 ? 0 : mainIdx];
     ctx.scoreRoutes = paths.map(function (p, i) { return { min: +p.minScore || 0, url: ctx.pathUrls[i] || '#end', i: i }; })
       .sort(function (a, b) { return b.min - a.min; });
     var theme = Object.assign({}, DEFAULT_THEME, funnel.theme || {});
     var settings = step.settings || {};
     var title = settings.seoTitle || (step.name + ' · ' + funnel.name);
-    var cfg = { funnelId: funnel.id, stepId: step.id, stepIndex: idx, stepCount: steps.length, api: opts.apiBase || '', preview: !!opts.preview };
+    var cfg = { funnelId: funnel.id, stepId: step.id, stepIndex: idx, stepCount: steps.length, api: opts.apiBase || '', preview: !!opts.preview, embed: !!opts.embed };
+    // webinar: every page knows the schedule (for countdowns); the webinar room also knows where to send early/late/replay visitors
+    var room = steps.find(function (s) { return s.settings && s.settings.webinar; });
+    if (room) cfg.webinar = room.settings.webinar;
+    if (settings.webinar) {
+      cfg.room = {};
+      paths.forEach(function (p, i) { if (p.role && PATH_ROLES[p.role]) cfg.room[p.role] = ctx.pathUrls[i] || '#end'; });
+    }
     return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(title) + '</title>' + (settings.seoDescription ? '<meta name="description" content="' + esc(settings.seoDescription) + '">' : '') +
       '<meta property="og:title" content="' + esc(title) + '">' + (settings.ogImage ? '<meta property="og:image" content="' + esc(settings.ogImage) + '">' : '') +
@@ -665,12 +719,14 @@
       fontLink(theme) + '<style>html,body{margin:0;padding:0;background:' + esc(theme.bg) + '}' + CSS + '</style>' +
       (funnel.head_code && !opts.preview ? funnel.head_code : '') + '</head><body>' +
       (opts.preview ? '<div style="position:fixed;bottom:14px;left:14px;z-index:99;background:#111;color:#fff;font:600 12px system-ui;padding:6px 10px;border-radius:8px;opacity:.85">Preview mode · not tracked</div>' : '') +
-      '<main class="frp" style="' + esc(themeVars(theme)) + '">' + renderBlocks(step.blocks, ctx) + '</main>' +
+      '<main class="frp" style="' + esc(themeVars(theme)) + '">' + renderBlocks(opts.embed ? step.blocks.filter(function (b) { return b.type !== 'footer'; }) : step.blocks, ctx) + '</main>' +
+      (opts.embed ? '<script>new ResizeObserver(function(){parent.postMessage({funnelforgeHeight:document.documentElement.scrollHeight},"*")}).observe(document.body)</script>' : '') +
       '<script>window.__FUNNEL__=' + JSON.stringify(cfg).replace(/</g, '\\u003c') + '</script><script src="/runtime/runtime.js" defer></script>' +
       (funnel.body_code && !opts.preview ? funnel.body_code : '') + '</body></html>';
   }
 
   return {
+    STYLES: STYLES, PATH_ROLES: PATH_ROLES, webinarStart: webinarStart, webinarPhase: webinarPhase,
     BLOCKS: BLOCKS, STYLE_FIELDS: STYLE_FIELDS, FONTS: FONTS, DEFAULT_THEME: DEFAULT_THEME, CSS: CSS,
     makeBlock: makeBlock, getPaths: getPaths, renderBlock: renderBlock, renderBlocks: renderBlocks, renderPage: renderPage,
     themeVars: themeVars, fontLink: fontLink, esc: esc, uid: uid, clone: clone, parseOptions: parseOptions

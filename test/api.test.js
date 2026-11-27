@@ -66,3 +66,48 @@ test('setup, create every format, publish, capture and merge leads', async () =>
   const csv = await (await fetch(base + '/api/leads.csv', { headers: { cookie } })).text();
   assert.match(csv, /a@x\.io/);
 });
+
+test('webinar journey: room routing, schedule, styles, export and import', async () => {
+  const r = await call('POST', '/api/funnels', { format: 'webinar', style: 'night', name: 'Webinar test' });
+  const f = r.body.funnel;
+  assert.equal(f.theme.primary, '#22d3ee', 'style applied');
+  const room = f.steps.find(s => s.slug === 'live');
+  assert.equal(room.settings.webinar.mode, 'daily');
+  assert.deepEqual(room.settings.paths.map(p => p.role || ''), ['', 'waiting', 'late', 'replay']);
+  assert.deepEqual(room.settings.paths.map(p => p.target), ['checkout', 'waiting-room', 'late', 'replay']);
+  // schedule is cleaned server-side
+  const up = await call('PUT', '/api/steps/' + room.id, { settings: { webinar: { mode: 'fixed', startsAt: '2030-01-01T19:00', lateCutoffMinutes: '20', evil: 'x' } } });
+  assert.deepEqual(up.body.step.settings.webinar, { mode: 'fixed', startsAt: '2030-01-01T19:00', lateCutoffMinutes: 20 });
+  // roles survive a path save, junk roles do not
+  const paths = room.settings.paths.map(p => ({ ...p })); paths[0].role = 'bogus';
+  const ps = await call('PUT', '/api/steps/' + room.id + '/paths', { paths });
+  const saved = ps.body.funnel.steps.find(s => s.slug === 'live').settings.paths;
+  assert.equal(saved[0].role, undefined); assert.equal(saved[2].role, 'late');
+  // public render: room gets routing config, waiting room countdown advances to the room
+  await call('PUT', '/api/funnels/' + f.id, { status: 'published' });
+  const html = await (await fetch(base + '/f/' + f.slug + '/live')).text();
+  const cfg = JSON.parse(html.match(/window\.__FUNNEL__=(\{.*?\})<\/script>/)[1].replace(/\\u003c/g, '<'));
+  assert.equal(cfg.webinar.mode, 'fixed');
+  assert.match(cfg.room.late, /\/late$/); assert.match(cfg.room.waiting, /\/waiting-room$/);
+  const wait = await (await fetch(base + '/f/' + f.slug + '/waiting-room')).text();
+  assert.match(wait, /data-mode="webinar"[^>]*data-go="\/f\/[^"]+\/live"/);
+  // room's main CTA goes to the offer, not a role path
+  assert.match(html, /href="\/f\/[^"]+\/checkout"/);
+  // phase maths
+  const R = require('../public/shared/render');
+  const w = { mode: 'fixed', startsAt: '2030-01-01T19:00', lateCutoffMinutes: 15, replayAfterMinutes: 120, replayHours: 48 };
+  const st = R.webinarStart(w);
+  assert.equal(R.webinarPhase(w, st, st - 1), 'waiting'); assert.equal(R.webinarPhase(w, st, st + 60e3), 'live');
+  assert.equal(R.webinarPhase(w, st, st + 30 * 60e3), 'late'); assert.equal(R.webinarPhase(w, st, st + 3 * 3600e3), 'replay');
+  assert.equal(R.webinarPhase(w, st, st + 60 * 3600e3), 'ended');
+  // export → import round trip
+  const exp = await (await fetch(base + '/api/funnels/' + f.id + '/export', { headers: { cookie } })).json();
+  assert.equal(exp.funnelforge, 1); assert.equal(exp.steps.length, f.steps.length);
+  exp.steps[0].settings.paths = [{ name: 'x', target: 'nowhere' }];
+  const imp = await call('POST', '/api/funnels/import', { data: exp });
+  assert.equal(imp.status, 200); assert.equal(imp.body.funnel.status, 'draft');
+  assert.equal(imp.body.funnel.steps.length, f.steps.length);
+  assert.equal(imp.body.funnel.steps[0].settings.paths[0].target, null, 'dangling path dropped');
+  assert.equal(imp.body.funnel.steps.find(s => s.slug === 'live').settings.webinar.mode, 'fixed');
+  assert.equal((await call('POST', '/api/funnels/import', { data: { nope: 1 } })).status, 400);
+});

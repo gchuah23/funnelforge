@@ -8,6 +8,149 @@ const { makeBlock: B } = require('./public/shared/render');
 
 const dark = (bg) => ({ bg, textColor: '#ffffff' });
 
+const CAL = '<!-- Paste your Calendly / Cal.com embed code here -->\n<div style="padding:60px;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b">Booking calendar goes here</div>';
+const LIVE = '<!-- Paste your live stream embed (YouTube Live, Vimeo, Zoom webinar, StreamYard) -->\n<div style="aspect-ratio:16/9;display:grid;place-items:center;background:#0f172a;color:#cbd5e1;border-radius:12px">Live stream goes here</div>';
+const go = slug => ({ type: 'step', target: slug });
+
+// Booking-call ending shared by the "for booking calls" formats
+function callSteps(prefix) {
+  return [
+    { name: 'Application', slug: 'apply', type: 'form', blocks: [
+      B('progress', { label: 'Step 1 of 2 · About you', percent: 50 }, { padY: 32 }),
+      B('heading', { text: 'Apply for a free strategy call', level: 'h1' }),
+      B('text', { text: 'Answer a few questions so we can make the call worth your time.' }),
+      B('form', { buttonText: 'Continue to booking →', privacy: '', fields: [
+        { name: 'name', label: 'Full name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', required: true },
+        { name: 'phone', label: 'Phone', type: 'tel', required: true }, { name: 'goal', label: 'What do you want to achieve in the next 90 days?', type: 'textarea', required: true },
+        { name: 'budget', label: 'Investment you are ready to make', type: 'select', required: true, options: 'Under $1k\n$1k–$5k\n$5k+' }] }),
+      B('footer')],
+      actions: [{ type: 'tag', value: prefix + '-applicant' }, { type: 'status', value: 'qualified' }] },
+    { name: 'Book your call', slug: 'book', type: 'booking', blocks: [
+      B('progress', { label: 'Step 2 of 2 · Pick a time', percent: 100 }, { padY: 32 }),
+      B('heading', { sub: 'LAST STEP', text: 'Pick a time for your call', level: 'h1' }), B('embed', { html: CAL }), B('footer')] }
+  ];
+}
+
+// Webinar journey (modelled on how webinar funnels branch: waiting room / live / late / replay)
+function webinarFormat(id, name, description, forCalls) {
+  return {
+    id, name, category: 'Webinars', icon: forCalls ? '📞' : '🎥', description, goal: forCalls ? 'Book calls from a webinar' : 'Sell from a webinar',
+    theme: { primary: '#e11d48', font: 'Poppins', headingFont: 'Poppins', surface: '#fff1f3' },
+    steps: () => {
+      const offer = forCalls ? 'apply' : 'checkout';
+      const steps = [
+        { name: 'Registration', slug: 'register', type: 'webinar', blocks: [
+          B('hero', { eyebrow: 'FREE LIVE MASTERCLASS', headline: 'How to Launch a Profitable Online Course in 60 Days', subheadline: 'Join the live training and get the step-by-step roadmap, even if you are starting from zero.', buttonText: '' }, dark('#111827')),
+          B('countdown', { label: 'Next session starts in', mode: 'webinar' }, { padY: 32 }),
+          B('checklist', { title: 'In this free training you will learn:', items: 'How to validate your course idea in 48 hours\nThe pricing model that sells on autopilot\nThe launch sequence that filled our last 3 cohorts' }),
+          B('form', { title: 'Reserve your free seat', buttonText: 'Register now →', fields: [
+            { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'Your name' },
+            { name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'you@example.com' }] }, { padY: 40 }),
+          B('footer')],
+          actions: [{ type: 'tag', value: 'webinar-registered' }] },
+        { name: 'Confirmation', slug: 'confirmed', type: 'thankyou', blocks: [
+          B('progress', { label: 'You are registered!', percent: 100 }, { padY: 40 }),
+          B('heading', { text: 'Your seat is saved 🎉', level: 'h1' }),
+          B('countdown', { label: 'The webinar starts in', mode: 'webinar' }),
+          B('text', { text: 'Bookmark the webinar link and add it to your calendar. When it is time, the link takes you to the waiting room or straight into the live session.' }),
+          B('button', { text: '📅 Add to Google Calendar', variant: 'outline', action: { type: 'url', target: 'https://calendar.google.com' } }),
+          B('button', { text: 'Go to the webinar room →' }),
+          B('footer')] },
+        { name: 'Webinar room', slug: 'live', type: 'webinar', settings: { webinar: { mode: 'daily', time: '19:00', leadMinutes: 15, delayMinutes: 15, startsAt: '', lateCutoffMinutes: 15, replayAfterMinutes: 120, replayHours: 48 } },
+          blocks: [
+            B('heading', { sub: '🔴 LIVE NOW', text: 'How to Launch a Profitable Online Course in 60 Days', level: 'h2' }, { padY: 32 }),
+            B('embed', { html: LIVE }, { width: 'wide' }),
+            B('columns', { card: true, items: [
+              { heading: forCalls ? 'Ready for help?' : 'Special offer for live attendees', text: forCalls ? 'Book a free strategy call and we will map out your launch together.' : 'Get the full program today with the live-only bonus.', buttonText: forCalls ? 'Apply for a call →' : 'Claim the offer →', action: { type: 'path', target: 0 } },
+              { heading: 'Questions?', text: 'Ask in the chat. We answer everything at the end.', buttonText: '' }] }),
+            B('footer')],
+          paths: [
+            { name: 'After the webinar', target: offer, actions: [{ type: 'tag', value: 'webinar-attended' }] },
+            { name: 'Before it starts', role: 'waiting', target: 'waiting-room', actions: [] },
+            { name: 'Arrives late', role: 'late', target: 'late', actions: [] },
+            { name: 'Replay time', role: 'replay', target: 'replay', actions: [] }] },
+        { name: 'Waiting room', slug: 'waiting-room', type: 'webinar', blocks: [
+          B('heading', { sub: 'WAITING ROOM', text: 'We are starting soon. Stay on this page.', level: 'h1' }, { padY: 64 }),
+          B('countdown', { label: 'We go live in', mode: 'webinar', advance: true }),
+          B('text', { text: 'You will be taken into the live room automatically when the countdown ends.' }),
+          B('checklist', { title: 'Get ready:', items: 'Grab a notebook\nClose other tabs\nStay to the end for the live-only bonus' }),
+          B('footer')], paths: [{ name: 'When it starts', target: 'live', actions: [] }] },
+        { name: 'Late', slug: 'late', type: 'webinar', blocks: [
+          B('heading', { text: 'You just missed the live session', level: 'h1' }, { padY: 80 }),
+          B('text', { text: 'Good news: the replay goes up shortly after the webinar ends. Come back to the webinar link later to watch it.' }),
+          B('button', { text: forCalls ? 'Apply for a call anyway →' : 'See the offer →', action: go(offer) }),
+          B('footer')], paths: [{ name: 'Path 1', target: null, actions: [] }] },
+        { name: 'Replay', slug: 'replay', type: 'webinar', blocks: [
+          B('heading', { sub: 'REPLAY', text: 'Watch the masterclass replay', level: 'h1' }, { padY: 48 }),
+          B('video'),
+          B('countdown', { label: 'The replay comes down in', mode: 'evergreen', minutes: 2880 }),
+          B('button', { text: forCalls ? 'Apply for a strategy call →' : 'Get the program →', size: 'xl', action: go(offer) }),
+          B('footer')], paths: [{ name: 'Path 1', target: null, actions: [{ type: 'tag', value: 'webinar-replay' }] }] }
+      ];
+      if (forCalls) {
+        const cs = callSteps('webinar');
+        cs[1].paths = [{ name: 'Path 1', target: null, actions: [] }];
+        return steps.concat(cs);
+      }
+      return steps.concat([
+        { name: 'Checkout', slug: 'checkout', type: 'checkout', blocks: [
+          B('heading', { text: 'Complete your order', level: 'h1' }, { padY: 40 }),
+          B('columns', { card: true, items: [
+            { heading: 'Your order', text: '**Course Launch Program**\nLive-attendee bonus included\n\nTotal: **$497**', buttonText: '' },
+            { heading: 'What happens next', text: 'Enter your details, pay securely, and get instant access by email.', buttonText: '' }] }),
+          B('form', { buttonText: 'Continue to secure payment →', onSubmit: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }),
+          B('guarantee'), B('footer')],
+          paths: [{ name: 'Path 1', target: 'thank-you', actions: [{ type: 'tag', value: 'checkout-started' }] }] },
+        { name: 'Thank you', slug: 'thank-you', type: 'thankyou', blocks: [
+          B('heading', { text: 'Welcome aboard! 🎉', level: 'h1' }, { padY: 80 }), B('text', { text: 'Check your inbox for your login details.' }), B('footer')],
+          paths: [{ name: 'Path 1', target: null, actions: [] }] }
+      ]);
+    }
+  };
+}
+
+// Video sales letter: watch the video, then buy (or book a call)
+function vslFormat(forCalls) {
+  return {
+    id: forCalls ? 'vsl-call' : 'vsl', name: forCalls ? 'VSL for Booking Calls' : 'Video Sales Letter', category: 'Video sales', icon: forCalls ? '📞' : '🎬',
+    description: forCalls ? 'A short video pitch that sends qualified viewers to apply and book a call.' : 'A short video pitch with a buy button under it, then checkout and a thank-you page.',
+    goal: forCalls ? 'Book calls' : 'Sell a product', theme: { primary: '#0f766e', font: 'DM Sans', headingFont: 'DM Sans', surface: '#f0fdfa' },
+    steps: () => [
+      { name: 'Video sales letter', slug: 'watch', type: 'sales', blocks: [
+        B('heading', { sub: 'WATCH THIS FIRST', text: forCalls ? 'How we help coaches add $10k a month without more ads' : 'The 5-minute fix that doubled our conversion rate', level: 'h1' }, { padY: 48 }),
+        B('video'),
+        B('button', { text: forCalls ? 'Apply for a free call →' : 'Get instant access: $47', size: 'xl' }),
+        B('testimonials'), B('faq'),
+        B('button', { text: forCalls ? 'Apply for a free call →' : 'Get instant access: $47', size: 'xl' }), B('footer')] }
+    ].concat(forCalls ? callSteps('vsl') : [
+      { name: 'Checkout', slug: 'checkout', type: 'checkout', blocks: [
+        B('progress', { label: 'Step 2 of 3 · Your details', percent: 66 }, { padY: 32 }), B('heading', { text: 'Complete your order' }),
+        B('form', { buttonText: 'Continue to secure payment →', onSubmit: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' }, privacy: 'Payments are processed securely by Stripe.' }),
+        B('guarantee'), B('footer')], actions: [{ type: 'tag', value: 'vsl-buyer' }] },
+      { name: 'Thank you', slug: 'thank-you', type: 'thankyou', blocks: [B('heading', { text: 'You are in! 🎉', level: 'h1' }, { padY: 80 }), B('text', { text: 'Check your inbox for your access link.' }), B('footer')] }
+    ])
+  };
+}
+
+// Bridge: warm visitors up with a story or video, then hand them to an offer (or a call)
+function bridgeFormat(forCalls) {
+  return {
+    id: forCalls ? 'bridge-call' : 'bridge', name: forCalls ? 'Bridge Funnel for Booking Calls' : 'Bridge Funnel', category: 'Bridge', icon: '🔗',
+    description: forCalls ? 'Opt in, watch a short story video, then apply and book a call.' : 'Opt in, watch a short story video that pre-sells an offer, then go to the offer (yours or an affiliate link).',
+    goal: forCalls ? 'Book calls' : 'Pre-sell an offer', theme: { primary: '#ea580c', font: 'Poppins', headingFont: 'Poppins', surface: '#fff7ed' },
+    steps: () => [
+      { name: 'Opt-in', slug: 'optin', type: 'optin', blocks: [
+        B('hero', { eyebrow: 'FREE CASE STUDY', headline: 'How Sarah Booked 31 Clients in 60 Days', subheadline: 'Enter your email to watch the short case study video.', buttonText: '' }, { padY: 64, bg: '#fff7ed' }),
+        B('form', { buttonText: 'Watch the case study →' }, { bg: '#fff7ed', padY: 8 }), B('footer')], actions: [{ type: 'tag', value: 'bridge-optin' }] },
+      { name: 'Bridge video', slug: 'story', type: 'bridge', blocks: [
+        B('heading', { sub: 'BEFORE YOU GO…', text: 'Watch this 3-minute story first', level: 'h1' }, { padY: 56 }), B('video'),
+        B('text', { text: 'Two years ago I was exactly where you are now. Then I found a simple system that changed everything.', size: 'lg' }),
+        forCalls ? B('button', { text: 'Apply for a free call →', size: 'xl' }) : B('button', { text: 'Yes, show me the offer →', size: 'xl', action: { type: 'url', target: 'https://example.com/offer' } }),
+        B('footer')] }
+    ].concat(forCalls ? callSteps('bridge') : [])
+  };
+}
+
 const FORMATS = [
   {
     id: 'lead-magnet', name: 'Lead Magnet', category: 'Lead generation', icon: '🧲',
@@ -32,40 +175,36 @@ const FORMATS = [
       ] }
     ]
   },
+  webinarFormat('webinar', 'Webinar Funnel', 'Registration → confirmation → waiting room → live webinar room that sends late visitors and replay viewers down their own paths → checkout.', false),
+  webinarFormat('webinar-call', 'Webinar Funnel for Booking Calls', 'The same webinar journey, but the offer is a strategy call: webinar → application → booking.', true),
   {
-    id: 'webinar', name: 'Webinar Registration', category: 'Events', icon: '🎥',
-    description: 'Registration page, confirmation page with calendar reminder and a replay page with an offer.',
-    goal: 'Register attendees', theme: { primary: '#e11d48', font: 'Poppins', headingFont: 'Poppins', surface: '#fff1f3' },
+    id: 'launch', name: 'Launch Funnel (video series)', category: 'Launch', icon: '🚀',
+    description: 'Opt in for a free 3-part video series that builds up to your offer, then open the cart.',
+    goal: 'Launch a product', theme: { primary: '#7c3aed', font: 'Montserrat', headingFont: 'Montserrat', surface: '#f5f3ff' },
     steps: () => [
-      { name: 'Registration', slug: 'register', type: 'optin', blocks: [
-        B('hero', { eyebrow: 'FREE LIVE MASTERCLASS', headline: 'How to Launch a Profitable Online Course in 60 Days', subheadline: 'Join the live training and get the step-by-step roadmap, even if you are starting from zero.', buttonText: 'Save my seat', action: { type: 'url', target: '#register' } }, dark('#111827')),
-        B('countdown', { label: 'Training starts in', mode: 'date', date: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 16), expired: 'The live session has started. Register for the replay!' }, { padY: 32 }),
-        B('checklist', { title: 'In this free training you will learn:', items: 'How to validate your course idea in 48 hours\nThe pricing model that sells on autopilot\nThe launch sequence that filled our last 3 cohorts' }),
-        B('form', { title: 'Reserve your free seat', buttonText: 'Register now →', fields: [
-          { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'Your name' },
-          { name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'you@example.com' }
-        ] }, { padY: 40 }),
-        B('stats'),
-        B('footer')
-      ] },
-      { name: 'Confirmation', slug: 'confirmed', type: 'thankyou', blocks: [
-        B('progress', { label: 'Registration 50% complete', percent: 50 }, { padY: 40 }),
-        B('heading', { text: 'You are registered! One last step…', level: 'h1' }),
-        B('text', { text: 'Add the training to your calendar so you do not miss it. Check your email for the join link.' }),
-        B('button', { text: '📅 Add to Google Calendar', action: { type: 'url', target: 'https://calendar.google.com' } }),
-        B('video', { caption: 'Watch this short message while you wait' }),
-        B('footer')
-      ] },
-      { name: 'Replay & offer', slug: 'replay', type: 'sales', blocks: [
-        B('heading', { sub: 'REPLAY', text: 'Watch the masterclass replay', level: 'h1' }, { padY: 48 }),
-        B('video'),
-        B('countdown', { label: 'Replay and special offer expire in', mode: 'evergreen', minutes: 2880 }),
-        B('pricing'),
-        B('guarantee'),
-        B('footer')
-      ] }
+      { name: 'Opt-in', slug: 'free-series', type: 'launch', blocks: [
+        B('hero', { eyebrow: 'FREE 3-PART VIDEO SERIES', headline: 'From Idea to First 100 Customers', subheadline: 'Three short videos. One clear plan. Watch free for a limited time.', buttonText: '' }, { padY: 64, bg: '#f5f3ff' }),
+        B('form', { title: 'Get instant access to video 1', buttonText: 'Watch video 1 →' }, { bg: '#f5f3ff', padY: 8 }),
+        B('columns', { card: true, items: [
+          { heading: 'Video 1', text: 'The opportunity most people miss' }, { heading: 'Video 2', text: 'The method, step by step' }, { heading: 'Video 3', text: 'Your 30-day plan' }] }, { padY: 48 }),
+        B('footer')], actions: [{ type: 'tag', value: 'launch-optin' }] },
+      { name: 'Video 1', slug: 'video-1', type: 'launch', blocks: [
+        B('progress', { label: 'Video 1 of 3', percent: 33 }, { padY: 32 }), B('heading', { text: 'Video 1: The opportunity', level: 'h1' }), B('video'),
+        B('text', { text: 'Your next video unlocks now. Watch it while the ideas are fresh.' }), B('button', { text: 'Watch video 2 →' }), B('footer')] },
+      { name: 'Video 2', slug: 'video-2', type: 'launch', blocks: [
+        B('progress', { label: 'Video 2 of 3', percent: 66 }, { padY: 32 }), B('heading', { text: 'Video 2: The method', level: 'h1' }), B('video'), B('button', { text: 'Watch video 3 →' }), B('footer')] },
+      { name: 'Video 3', slug: 'video-3', type: 'launch', blocks: [
+        B('progress', { label: 'Video 3 of 3', percent: 100 }, { padY: 32 }), B('heading', { text: 'Video 3: Your 30-day plan', level: 'h1' }), B('video'),
+        B('countdown', { label: 'Doors open in', mode: 'evergreen', minutes: 1440, expired: 'Doors are open!' }), B('button', { text: 'See the program →', size: 'xl' }), B('footer')] },
+      { name: 'Sales page', slug: 'join', type: 'sales', blocks: [
+        B('hero', { eyebrow: 'DOORS ARE OPEN', headline: 'Join the 30-Day Launch Program', buttonText: 'Join now →', action: { type: 'url', target: 'https://buy.stripe.com/test_yourlink' } }, { padY: 72 }),
+        B('features'), B('testimonials'), B('pricing'), B('guarantee'), B('faq'), B('footer')] }
     ]
   },
+  vslFormat(false),
+  vslFormat(true),
+  bridgeFormat(false),
+  bridgeFormat(true),
   {
     id: 'sales', name: 'Sales Page', category: 'Sales', icon: '💳',
     description: 'Long-form sales page, order step and order confirmation. Connect your Stripe or PayPal checkout link.',

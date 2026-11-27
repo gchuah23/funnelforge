@@ -482,7 +482,11 @@
     function set(k) { return function (v) { t[k] = v; renderCanvas(); setSave('Saving…'); saveTheme(); }; }
     box.appendChild(h('h4', null, 'Funnel theme'));
     box.appendChild(h('div', { class: 'help', style: { marginTop: '-6px', marginBottom: '12px' } }, 'Applies to every step in this funnel.'));
-    box.appendChild(h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Presets'), h('div', { class: 'swatches' }, PRESETS.map(function (pr) {
+    box.appendChild(h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Styles (colours + fonts)'), h('div', { class: 'styles' }, R.STYLES.map(function (st) {
+      return h('button', { class: 'style-opt', style: { padding: '8px' }, onclick: function () { Object.assign(t, st.theme); loadFonts(t); renderCanvas(); saveTheme(); renderProps(); } },
+        h('div', { class: 'sw' }, [st.theme.primary, st.theme.bg, st.theme.surface].map(function (c) { return h('i', { style: { background: c } }); })), h('b', null, st.name));
+    }))));
+    box.appendChild(h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Colour presets'), h('div', { class: 'swatches' }, PRESETS.map(function (pr) {
       return h('button', { title: pr.primary, style: { background: 'linear-gradient(135deg,' + pr.primary + ' 50%,' + pr.bg + ' 50%)' }, onclick: function () { Object.assign(t, pr); renderCanvas(); saveTheme(); renderProps(); } });
     }))));
     [['primary', 'Brand color'], ['bg', 'Page background'], ['text', 'Text'], ['muted', 'Secondary text'], ['surface', 'Card / tile background']].forEach(function (x) {

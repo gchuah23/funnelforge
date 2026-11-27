@@ -103,7 +103,7 @@
   // ---------- funnels list ----------
   function funnels() {
     var q = h('input', { class: 'inp', placeholder: 'Search funnels…', style: { width: '240px' } });
-    var page = shell('Funnels', 'Every funnel you have built', [q, h('a', { class: 'btn pri', href: '#/new' }, '+ New funnel')], h('div', { class: 'empty' }, 'Loading…'));
+    var page = shell('Funnels', 'Every funnel you have built', [q, h('button', { class: 'btn', onclick: importFunnel }, '⇪ Import funnel'), h('a', { class: 'btn pri', href: '#/new' }, '+ New funnel')], h('div', { class: 'empty' }, 'Loading…'));
     api('GET', '/funnels').then(function (r) {
       function draw() {
         page.innerHTML = '';
@@ -170,11 +170,50 @@
       })()));
     UI.modal(f.icon + ' ' + f.name, body, { wide: true, actions: [{ label: 'Close' }, { label: 'Use this format →', cls: 'pri', onClick: function (close) { close(); createFromFormat(f); } }] });
   }
+  // Funnelr-style create flow: name → style (colours + fonts) → create
   function createFromFormat(f) {
-    UI.prompt('Name your funnel', 'Funnel name', f.id === 'blank' ? 'My funnel' : f.name, 'Create funnel').then(function (name) {
-      if (name == null) return;
-      api('POST', '/funnels', { name: name || f.name, format: f.id }).then(function (r) { UI.toast('Funnel created'); location.hash = '#/funnels/' + r.funnel.id; }).catch(function (e) { UI.toast(e.message, true); });
+    api('GET', '/formats').then(function (meta) {
+      var styles = [{ id: '', name: 'Format default', theme: Object.assign({}, R.DEFAULT_THEME, f.theme) }].concat(meta.styles || []);
+      var pick = '', name = h('input', { class: 'inp', value: f.id === 'blank' ? 'My funnel' : f.name });
+      var grid = h('div', { class: 'styles' }), prev = h('div', { style: { border: '1px solid var(--line)', borderRadius: '10px', overflow: 'hidden', maxHeight: '38vh', overflowY: 'auto', marginTop: '14px' } });
+      function draw() {
+        grid.innerHTML = '';
+        styles.forEach(function (st) {
+          var t = Object.assign({}, R.DEFAULT_THEME, f.theme, st.theme);
+          grid.appendChild(h('button', { class: 'style-opt' + (st.id === pick ? ' on' : ''), onclick: function () { pick = st.id; draw(); } },
+            h('div', { class: 'sw' }, [t.primary, t.bg, t.surface, t.text].map(function (c) { return h('i', { style: { background: c } }); })),
+            h('b', null, st.name), h('small', null, t.headingFont)));
+        });
+        injectCSS(); prev.innerHTML = '';
+        var p = h('div', { class: 'frp' }), t = Object.assign({}, R.DEFAULT_THEME, f.theme, (styles.find(function (x) { return x.id === pick; }) || {}).theme);
+        p.setAttribute('style', R.themeVars(t)); loadFontsFor(t);
+        p.innerHTML = R.renderBlocks(f.preview.blocks.slice(0, 3), { mode: 'edit', stepIndex: 0, stepCount: f.steps.length, urlFor: function () { return '#'; } });
+        p.style.pointerEvents = 'none'; prev.appendChild(p);
+      }
+      draw();
+      UI.modal('Create: ' + f.name, h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Funnel name'), name),
+        h('label', { class: 'lbl' }, 'Choose a style'), grid, prev, h('div', { class: 'help' }, 'You can change colours and fonts later in the page editor\'s Theme tab.')), {
+        wide: true,
+        actions: [{ label: 'Cancel' }, { label: 'Create funnel', cls: 'pri', onClick: function (close) {
+          api('POST', '/funnels', { name: name.value || f.name, format: f.id, style: pick || undefined }).then(function (r) { close(); UI.toast('Funnel created'); location.hash = '#/funnels/' + r.funnel.id; }).catch(function (e) { UI.toast(e.message, true); });
+        } }]
+      });
     });
+  }
+  function loadFontsFor(t) {
+    var href = R.fontLink(t).match(/rel="stylesheet" href="([^"]+)"/);
+    if (href && !document.querySelector('link[href="' + href[1] + '"]')) document.head.appendChild(h('link', { rel: 'stylesheet', href: href[1].replace(/&amp;/g, '&') }));
+  }
+  function importFunnel() {
+    var inp = h('input', { type: 'file', accept: '.json,application/json' });
+    inp.onchange = function () {
+      var file = inp.files[0]; if (!file) return;
+      file.text().then(function (txt) {
+        var data; try { data = JSON.parse(txt); } catch (e) { throw new Error('That file is not valid JSON'); }
+        return api('POST', '/funnels/import', { data: data });
+      }).then(function (r) { UI.toast('Funnel imported as a draft'); location.hash = '#/funnels/' + r.funnel.id; }).catch(function (e) { UI.toast(e.message, true); });
+    };
+    inp.click();
   }
 
   // ---------- funnel overview ----------
@@ -184,6 +223,7 @@
       var f = rs[0].funnel, a = rs[1], url = location.origin + '/f/' + f.slug;
       var acts = [
         h('a', { class: 'btn', href: url + '?preview=1', target: '_blank' }, '👁 Preview'),
+        h('a', { class: 'btn', href: '/api/funnels/' + f.id + '/export', download: f.slug + '.funnel.json', title: 'Download this funnel as a file you can import anywhere' }, '⇩ Export'),
         h('button', { class: 'btn', onclick: function () { api('POST', '/funnels/' + f.id + '/duplicate').then(function (r) { UI.toast('Duplicated'); location.hash = '#/funnels/' + r.funnel.id; }); } }, '⧉ Duplicate'),
         h('button', { class: 'btn ' + (f.status === 'published' ? '' : 'ok'), onclick: function () {
           api('PUT', '/funnels/' + f.id, { status: f.status === 'published' ? 'draft' : 'published' }).then(function () { route(); });

@@ -30,6 +30,8 @@
   function go(url) {
     if (!url || url === '#') return;
     if (url === '#end') { document.body.insertAdjacentHTML('beforeend', '<div class="frp" style="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;background:transparent;min-height:0"><div class="fr-msg">Thank you! You are all set.</div></div>'); return; }
+    // embedded on another site (iframe widget): continue the funnel in the main window
+    if (C.embed && window.top !== window.self) { try { window.top.location.href = new URL(url, location.href).href.replace(/[?&]embed=1/, ''); return; } catch (e) { window.open(url, '_top'); return; } }
     location.href = url;
   }
 
@@ -37,6 +39,36 @@
   var quizKey = 'fr_quiz_' + C.funnelId;
   function quizState() { try { return JSON.parse(sessionStorage.getItem(quizKey) || '{"score":0,"answers":{}}'); } catch (e) { return { score: 0, answers: {} }; } }
   function saveQuiz(s) { try { sessionStorage.setItem(quizKey, JSON.stringify(s)); } catch (e) {} }
+
+  // ---------- webinar schedule ----------
+  var regKey = 'fr_reg_' + C.funnelId;
+  function webinarStart() {
+    var w = C.webinar; if (!w) return null;
+    var reg = +LS.get(regKey) || Date.now(), m = 60000;
+    if (w.mode === 'fixed') return w.startsAt ? new Date(w.startsAt).getTime() : null;
+    if (w.mode === 'daily') {
+      var hm = String(w.time || '19:00').split(':'), d = new Date(reg + (+w.leadMinutes || 15) * m), t = new Date(d);
+      t.setHours(+hm[0] || 0, +hm[1] || 0, 0, 0);
+      if (t.getTime() < d.getTime()) t.setDate(t.getDate() + 1);
+      return t.getTime();
+    }
+    return reg + (+w.delayMinutes || 15) * m;
+  }
+  function webinarPhase(start, now) {
+    var w = C.webinar, m = 60000;
+    if (start == null) return 'live';
+    var lateAt = start + (+w.lateCutoffMinutes || 15) * m, replayAt = start + (+w.replayAfterMinutes || 120) * m, endAt = replayAt + (+w.replayHours || 48) * 3600000;
+    return now < start ? 'waiting' : now < lateAt ? 'live' : now < replayAt ? 'late' : now < endAt ? 'replay' : 'ended';
+  }
+  // the webinar room sends early, late and replay visitors down their own paths
+  if (C.room) {
+    var phase = webinarPhase(webinarStart(), Date.now());
+    if (C.preview && qs.get('phase')) phase = qs.get('phase'); // preview a phase: ?phase=late
+    var dest = phase === 'ended' ? (C.room.late || C.room.replay) : C.room[phase];
+    if (C.preview && !qs.get('phase')) {
+      document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99;background:#111;color:#fff;font:600 12px system-ui;padding:6px 12px;border-radius:8px;opacity:.9">Webinar room · right now visitors would see: ' + phase + (dest && phase !== 'live' ? ' (redirected)' : '') + '</div>');
+    } else if (phase !== 'live' && dest) { location.replace(dest); return; }
+  }
 
   track('view', { path: location.pathname });
 
@@ -66,6 +98,7 @@
       }
       post('/api/public/lead', { funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, formId: f.dataset.form, pathIndex: +f.dataset.path || 0, data: data, utm: utm, page: location.href })
         .then(function () {
+          if (!LS.get(regKey)) LS.set(regKey, String(Date.now()));
           if (f.dataset.go) return go(f.dataset.go);
           var m = document.createElement('div'); m.className = 'fr-msg'; m.textContent = f.dataset.msg || 'Thanks!';
           f.replaceWith(m);
@@ -117,7 +150,8 @@
   // countdowns
   Array.prototype.forEach.call(document.querySelectorAll('[data-countdown]'), function (el) {
     var end;
-    if (el.dataset.mode === 'date' && el.dataset.date) end = new Date(el.dataset.date).getTime();
+    if (el.dataset.mode === 'webinar') end = webinarStart() || Date.now();
+    else if (el.dataset.mode === 'date' && el.dataset.date) end = new Date(el.dataset.date).getTime();
     else {
       var k = 'fr_cd_' + C.funnelId + '_' + el.dataset.countdown, s = +LS.get(k);
       if (!s) { s = Date.now(); LS.set(k, s); }
@@ -128,7 +162,7 @@
       var d = Math.max(0, end - Date.now()), t = Math.floor(d / 1000);
       var u = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: t % 60 };
       Object.keys(u).forEach(function (k) { var b = el.querySelector('[data-u=' + k + ']'); if (b) b.textContent = pad(u[k]); });
-      if (d <= 0) { clearInterval(iv); if (el.dataset.expired) { el.outerHTML = '<div class="fr-msg" style="background:#fef2f2;color:#991b1b">' + el.dataset.expired.replace(/</g, '&lt;') + '</div>'; } }
+      if (d <= 0) { clearInterval(iv); if (el.dataset.go && !C.preview) return go(el.dataset.go); if (el.dataset.expired) { el.outerHTML = '<div class="fr-msg" style="background:#fef2f2;color:#991b1b">' + el.dataset.expired.replace(/</g, '&lt;') + '</div>'; } }
     }
     var iv = setInterval(tick, 1000); tick();
   });

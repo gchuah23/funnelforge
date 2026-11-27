@@ -126,7 +126,7 @@ app.post('/api/auth/password', requireAuth, wrap((req, res) => {
 const api = express.Router();
 api.use(requireAuth);
 
-api.get('/formats', (req, res) => res.json({ formats: listFormats(), stepTemplates: Object.entries(STEP_TEMPLATES).map(([id, t]) => ({ id, name: t.name, type: t.type })), pageTypes: PAGE_TYPES, designs: listDesigns() }));
+api.get('/formats', (req, res) => res.json({ formats: listFormats(), stepTemplates: Object.entries(STEP_TEMPLATES).map(([id, t]) => ({ id, name: t.name, type: t.type })), pageTypes: PAGE_TYPES, designs: listDesigns(), styles: Render.STYLES }));
 api.get('/blocks', (req, res) => res.json({ blocks: Render.BLOCKS }));
 
 function funnelStats(id, sinceDay) {
@@ -145,18 +145,19 @@ api.get('/funnels', (req, res) => {
 });
 
 api.post('/funnels', wrap((req, res) => {
-  const { name, format = 'blank' } = req.body || {};
+  const { name, format = 'blank', style } = req.body || {};
   const fmt = getFormat(format) || getFormat('blank');
+  const styleTheme = (Render.STYLES.find(x => x.id === style) || {}).theme;
   const fname = String(name || fmt.name).trim().slice(0, 120);
   const id = tx(() => {
     const t = now();
     const r = run('INSERT INTO funnels (name,slug,format,status,theme,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
-      fname, uniqueFunnelSlug(fname), fmt.id, 'draft', JSON.stringify({ ...Render.DEFAULT_THEME, ...fmt.theme }), t, t);
+      fname, uniqueFunnelSlug(fname), fmt.id, 'draft', JSON.stringify({ ...Render.DEFAULT_THEME, ...fmt.theme, ...(styleTheme || {}) }), t, t);
     const fsteps = fmt.steps();
     fsteps.forEach((s, i) => {
       const paths = s.paths || [{ name: 'Path 1', target: fsteps[i + 1] ? fsteps[i + 1].slug : null, actions: s.actions || [] }];
       run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
-        r.lastInsertRowid, i, s.name, s.slug, s.type, JSON.stringify(s.blocks), JSON.stringify({ paths }), t);
+        r.lastInsertRowid, i, s.name, s.slug, s.type, JSON.stringify(s.blocks), JSON.stringify({ ...(s.settings || {}), paths }), t);
     });
     return r.lastInsertRowid;
   });
@@ -198,6 +199,42 @@ api.post('/funnels/:id/duplicate', wrap((req, res) => {
       name, uniqueFunnelSlug(name), f.format, 'draft', JSON.stringify(f.theme), f.webhook_url, f.head_code, f.body_code, t, t);
     f.steps.forEach(s => run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
       r.lastInsertRowid, s.position, s.name, s.slug, s.type, JSON.stringify(freshIds(s.blocks)), JSON.stringify(s.settings), t));
+    return r.lastInsertRowid;
+  });
+  res.json({ funnel: loadFunnel(id) });
+}));
+
+// export / import a whole funnel as a JSON file (pages, paths, theme, tracking code)
+api.get('/funnels/:id/export', wrap((req, res) => {
+  const f = loadFunnel(+req.params.id);
+  const data = { funnelforge: 1, exportedAt: now(), funnel: { name: f.name, format: f.format, theme: f.theme, head_code: f.head_code, body_code: f.body_code },
+    steps: f.steps.map(s => ({ name: s.name, slug: s.slug, type: s.type, blocks: s.blocks, settings: s.settings })) };
+  res.setHeader('Content-Disposition', `attachment; filename="${f.slug}.funnel.json"`);
+  res.json(data);
+}));
+api.post('/funnels/import', wrap((req, res) => {
+  const d = (req.body || {}).data || req.body || {};
+  if (!d.funnel || !Array.isArray(d.steps) || !d.steps.length) throw new HttpError(400, 'This is not a FunnelForge funnel file');
+  const fname = String((req.body || {}).name || d.funnel.name || 'Imported funnel').slice(0, 120);
+  const id = tx(() => {
+    const t = now();
+    const r = run('INSERT INTO funnels (name,slug,format,status,theme,head_code,body_code,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      fname, uniqueFunnelSlug(fname), String(d.funnel.format || 'imported').slice(0, 40), 'draft', JSON.stringify({ ...Render.DEFAULT_THEME, ...(d.funnel.theme || {}) }),
+      String(d.funnel.head_code || ''), String(d.funnel.body_code || ''), t, t);
+    const seen = new Set();
+    d.steps.slice(0, 50).forEach((s, i) => {
+      let slug = slugify(s.slug || s.name || 'page-' + (i + 1)) || 'page-' + (i + 1);
+      while (seen.has(slug)) slug += '-' + (i + 1);
+      seen.add(slug);
+      const blocks = (Array.isArray(s.blocks) ? s.blocks : []).filter(b => b && Render.BLOCKS[b.type]).map(b => ({ id: Render.uid(), type: b.type, props: b.props || {}, style: b.style || {} }));
+      const settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
+      run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
+        r.lastInsertRowid, i, String(s.name || 'Page ' + (i + 1)).slice(0, 120), slug, String(s.type || 'custom').slice(0, 30), JSON.stringify(blocks), JSON.stringify(settings), t);
+    });
+    // drop paths that point at pages not in the file
+    all('SELECT * FROM steps WHERE funnel_id=?', r.lastInsertRowid).map(hydrateStep).forEach(s => {
+      if (Array.isArray(s.settings.paths)) setPaths(s.id, s.settings.paths.map(p => ({ ...p, target: p.target && seen.has(p.target) ? p.target : null })));
+    });
     return r.lastInsertRowid;
   });
   res.json({ funnel: loadFunnel(id) });
@@ -255,6 +292,7 @@ api.put('/steps/:id/paths', wrap((req, res) => {
     name: String(p.name || 'Path ' + (i + 1)).slice(0, 60),
     target: p.target && slugs.has(p.target) && p.target !== s.slug ? p.target : (p.target === s.slug ? s.slug : null),
     minScore: p.minScore === '' || p.minScore == null ? undefined : +p.minScore,
+    role: Render.PATH_ROLES[p.role] ? p.role : undefined,
     actions: (p.actions || []).filter(a => ACTIONS.includes(a.type)).slice(0, 10).map(a => ({ type: a.type, value: String(a.value || '').slice(0, 500) }))
   }));
   if (!paths.length) throw new HttpError(400, 'A page needs at least one path');
@@ -267,6 +305,17 @@ function loadStep(id) {
   if (!s) throw new HttpError(404, 'Step not found');
   return s;
 }
+// webinar room schedule: keep only known keys
+const WEBINAR_KEYS = { mode: v => (['fixed', 'daily', 'evergreen'].includes(v) ? v : 'daily'), time: v => String(v || '19:00').slice(0, 5), startsAt: v => String(v || '').slice(0, 25),
+  leadMinutes: Number, delayMinutes: Number, lateCutoffMinutes: Number, replayAfterMinutes: Number, replayHours: Number };
+function cleanSettings(st) {
+  const out = { ...st };
+  if ('webinar' in out) {
+    if (!out.webinar || typeof out.webinar !== 'object') out.webinar = null;
+    else out.webinar = Object.fromEntries(Object.entries(WEBINAR_KEYS).map(([k, f]) => [k, out.webinar[k] == null ? undefined : f(out.webinar[k])]).filter(([, v]) => v !== undefined && !Number.isNaN(v)));
+  }
+  return out;
+}
 api.put('/steps/:id', wrap((req, res) => {
   const s = loadStep(+req.params.id), b = req.body || {};
   if (b.blocks && !Array.isArray(b.blocks)) throw new HttpError(400, 'blocks must be an array');
@@ -274,7 +323,7 @@ api.put('/steps/:id', wrap((req, res) => {
   run('UPDATE steps SET name=?, slug=?, type=?, blocks=?, settings=?, updated_at=? WHERE id=?',
     b.name != null ? String(b.name).slice(0, 120) : s.name,
     b.slug != null ? uniqueStepSlug(s.funnel_id, b.slug, s.id) : s.slug,
-    b.type || s.type, JSON.stringify(blocks), JSON.stringify(b.settings ? { ...s.settings, ...b.settings } : s.settings), now(), s.id);
+    b.type || s.type, JSON.stringify(blocks), JSON.stringify(b.settings ? { ...s.settings, ...cleanSettings(b.settings) } : s.settings), now(), s.id);
   const updated = loadStep(s.id);
   if (updated.slug !== s.slug) {
     all('SELECT * FROM steps WHERE funnel_id=?', s.funnel_id).map(hydrateStep).forEach(o => {
@@ -527,7 +576,8 @@ function renderStep(req, res, slug, stepSlug) {
   }
   const query = preview ? '?preview=1' : '';
   res.setHeader('Cache-Control', 'no-store');
-  res.send(Render.renderPage({ funnel: f, step, steps, preview: preview || f.status !== 'published', query }));
+  const embed = req.query.embed === '1';
+  res.send(Render.renderPage({ funnel: f, step, steps, preview: preview || f.status !== 'published', query, embed }));
 }
 function notFound() {
   return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found</title><body style="font:16px system-ui;display:grid;place-items:center;min-height:90vh;color:#334155;margin:0"><div style="text-align:center"><h1 style="font-size:48px;margin:0">404</h1><p>This page is not available.</p></div>';
