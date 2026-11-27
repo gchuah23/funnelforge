@@ -13,7 +13,7 @@ npm start
 
 Open **http://localhost:3000/admin/**. On first run you create the owner account. After that:
 
-1. **Funnel formats** → pick a format → name it. It opens in the **funnel flow**.
+1. **Funnel formats** → pick a format → name it and choose a style. It opens in the **funnel flow**. Or click **✨ Write one with AI** and describe the funnel you want.
 2. In the flow, hover a page to edit it, click **+** to insert a page (pick a page type, then a design), and click a path or action to change where visitors go and what happens when they opt in.
 3. In the page editor, drag in blocks and double-click text to edit it inline. Changes autosave.
 4. Click **🚀 Publish**. The funnel is live at `http://localhost:3000/f/<funnel-slug>`.
@@ -28,17 +28,24 @@ Run the API test suite with `npm test`. Use `npm run dev` to auto-restart on cod
 | `PORT` | `3000` | HTTP port |
 | `DATA_DIR` | `./data` | Where the SQLite database lives (`funnels.db`) |
 | `UPLOAD_DIR` | `./uploads` | Uploaded images |
+| `ANTHROPIC_API_KEY` | (none) | Optional. Key for the AI page writer (you can also paste it in **Settings**) |
 
 Back up by copying `data/` and `uploads/`.
 
 ## Features
 
-**Funnel formats (12 ready-made multi-step funnels)**
+**Funnel formats (18 ready-made multi-step funnels)**, each with a choice of 10 styles (colours + fonts)
 
 | Format | Steps |
 |---|---|
 | Lead Magnet | Opt-in → Thank you / download |
-| Webinar Registration | Registration (countdown) → Confirmation → Replay & offer |
+| Webinar Funnel | Registration → Confirmation → **Webinar room** (routes to Waiting room / Late / Replay by schedule) → Checkout → Thank you |
+| Webinar Funnel for Booking Calls | Same journey, ending in Application → Book your call |
+| Launch Funnel (video series) | Opt-in → Video 1 → Video 2 → Video 3 → Sales page |
+| Video Sales Letter | VSL → Checkout → Thank you |
+| VSL for Booking Calls | VSL → Application → Book your call |
+| Bridge Funnel | Opt-in → Bridge video → offer link |
+| Bridge Funnel for Booking Calls | Opt-in → Bridge video → Application → Book your call |
 | Sales Page | Long-form sales page → Order form → Order confirmed |
 | Tripwire Offer | Free opt-in → One-time offer (timer) → Thank you |
 | Application Funnel | Landing → Application part 1 → part 2 → Book a call |
@@ -55,8 +62,26 @@ Back up by copying `data/` and `uploads/`.
 - **Paths** branch the funnel. Buttons and forms choose a path ("Follow a specific path…"), and quizzes can route by score (each path has a minimum score).
 - **Actions** run when a visitor opts in on a path: add tags to the lead, set the lead status, or POST the lead to a webhook (Zapier, Make, n8n, a CRM).
 - Insert a page anywhere with **+**, and paths re-link automatically. Deleting a page heals the flow. Pages that aren't connected are listed separately.
-- Zoom and drag-to-pan. Each node shows visitors and conversion.
+- Paths can merge: any path can point at a page that is already in the flow ("Goes to …").
+- Zoom (Ctrl/⌘ + scroll), **Fit** (Shift+1), 100% (Ctrl/⌘+0), a minimap, and drag-to-pan. The flow remembers where you were when you come back from editing a page.
+- Each node shows visitors and conversion, plus warnings for things still to set up (missing live stream, example payment links, empty calendar).
+- Clicking a button linked to a path (for example a webinar offer) runs that path's actions for visitors who already opted in.
 - **Funnel expiry:** close a funnel at a set date and time, then show "offer ended" or redirect.
+
+**Webinar journeys**
+- Any page can be made the **webinar room** (⋮ → Webinar schedule). Share its link: before the start it forwards people to the waiting room, during the late window it shows the live room, then the late page, then the replay, each on its own path with its own actions.
+- Schedules: one fixed date, every day at a set time (evergreen), or a set number of minutes after each person registers. Set the late cutoff, when the replay opens and how long it stays up. Each funnel has its own schedule, so one presentation can sit behind several audience funnels.
+- Offers in the room are buttons linked to paths, and the flow shows how many offers each path has. Paths can tag buyers and send them to different pages.
+- Countdowns can count to the webinar start, and the waiting room moves people into the room automatically.
+- FunnelForge doesn't stream video. Embed YouTube Live, Vimeo, Zoom or StreamYard in the room.
+
+**AI page writer**
+- **✨ Write with AI**: describe the funnel (audience, offers, prices, links, pages, tone) and Claude writes every page, the copy, the paths and the tags as a draft. It never invents testimonials or numbers. It leaves `[placeholders]` and `YOUR-LINK` links for you to fill in.
+- Add your Anthropic API key in **Settings** (or set `ANTHROPIC_API_KEY`). Choose Claude Opus 5.5 (default), Sonnet 5.5 or Haiku 5.5. A funnel costs roughly US$0.01–0.20 depending on the model.
+
+**Share and reuse**
+- **Export** any funnel as a `.funnel.json` file and **Import** it into any FunnelForge install (pages, paths, theme, webinar schedule).
+- **Embed** any page on another website (⋮ → Embed): an iframe that resizes itself, and the next step opens in the main window.
 
 **Page types and design library**
 - 11 page types, matching Funnelr: Opt-in, Form, Webinar, Launch, Bridge, Sales, Checkout, Upsell, Booking, Thank you, Custom.
@@ -92,7 +117,8 @@ Back up by copying `data/` and `uploads/`.
 ```
 server.js                 Express app: auth, admin API, public lead/event API, page rendering
 db.js                     SQLite schema (users, sessions, funnels, steps, leads, events)
-templates.js              Funnel formats and step templates
+templates.js              Funnel formats and page designs
+ai.js                     AI page writer (Claude, structured outputs)
 public/shared/render.js   Block catalogue + renderer, shared by the server and the builder
 public/runtime/runtime.js Script on published pages: tracking, forms, quizzes, countdowns
 public/admin/             Admin single-page app (no build step); flow.js = funnel flowchart
@@ -114,4 +140,4 @@ test/api.test.js          End-to-end API test
 
 ## Not included yet
 
-These would be natural next steps: custom domains per funnel, built-in email sequences, native Stripe checkout, A/B page variants, team members and roles, and an AI page writer. Funnelr's wider suite (contacts, pipelines, courses, webinars, affiliates, blog, AI agents) is deliberately out of scope.
+These would be natural next steps: custom domains per funnel, built-in email sequences and webinar reminders, a hosted live room with timed pop-up offers, native Stripe checkout, A/B page variants, and team members and roles. Funnelr's wider suite (contacts, pipelines, courses, webinars, affiliates, blog, AI agents) is deliberately out of scope.

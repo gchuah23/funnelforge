@@ -489,7 +489,7 @@
     return ' data-go="' + esc(actionHref(action, ctx)) + '"';
   }
   function btn(text, action, ctx, cls) {
-    return '<a class="fr-btn ' + (cls || '') + '" href="' + esc(actionHref(action, ctx)) + '" data-track="click">' + esc(text) + '</a>';
+    return '<a class="fr-btn ' + (cls || '') + '" href="' + esc(actionHref(action, ctx)) + '" data-track="click"' + (action && action.type === 'path' ? ' data-path="' + pathIndexOf(action) + '"' : '') + '>' + esc(text) + '</a>';
   }
   function initials(n) { return String(n || '?').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase(); }
   function videoEmbed(url) {
@@ -710,7 +710,8 @@
     if (room) cfg.webinar = room.settings.webinar;
     if (settings.webinar) {
       cfg.room = {};
-      paths.forEach(function (p, i) { if (p.role && PATH_ROLES[p.role]) cfg.room[p.role] = ctx.pathUrls[i] || '#end'; });
+      cfg.roomPath = {};
+      paths.forEach(function (p, i) { if (p.role && PATH_ROLES[p.role]) { cfg.room[p.role] = ctx.pathUrls[i] || '#end'; cfg.roomPath[p.role] = i; } });
     }
     return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(title) + '</title>' + (settings.seoDescription ? '<meta name="description" content="' + esc(settings.seoDescription) + '">' : '') +

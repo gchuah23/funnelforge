@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_funnel ON events(funnel_id, day);
 CREATE INDEX IF NOT EXISTS events_step ON events(step_id, type);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 `);
 
 function now() { return new Date().toISOString(); }

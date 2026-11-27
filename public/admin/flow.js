@@ -46,7 +46,7 @@
     if (room && room.mode === 'fixed' && !room.startsAt) w.push('Webinar has no start time');
     if (room) paths.forEach(function (p) { if (p.role && !p.target) w.push('"' + p.name + '" path has no page'); });
     if (room && json.indexOf('Live stream goes here') > -1) w.push('Paste your live stream embed');
-    if (/test_yourlink/.test(json)) w.push('Replace the example payment link');
+    if (/test_yourlink|YOUR-LINK/.test(json)) w.push('Replace the example payment link');
     if (/Paste your Calendly/.test(json) && /Booking calendar goes here/.test(json)) w.push('Add your booking calendar');
     return w;
   }
@@ -203,8 +203,8 @@
         isRoom ? h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'When is this path taken?'), role,
           h('div', { class: 'help' }, 'The webinar room checks the schedule when someone opens it. Early visitors go to the waiting room, late ones to the "late" page, and after the webinar the replay path takes over.')) : null,
         h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Then go to'), target),
-        h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Actions when a visitor opts in on this path'), actBox,
-          h('div', { class: 'help' }, 'Run when a form on this page is submitted and sends visitors down this path.')),
+        h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Actions when a visitor takes this path'), actBox,
+          h('div', { class: 'help' }, 'Run when a form on this page sends visitors down this path, or when they click a button (like a webinar offer) linked to it. Clicks only tag people who have already opted in.')),
         h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Minimum quiz score (optional)'), score,
           h('div', { class: 'help' }, 'Only used when a quiz on this page is set to "Route by quiz score". The highest matching path wins.')),
         h('div', { class: 'help' }, 'Buttons and forms on the page choose a path in their settings ("Go to path…"). "Next step" uses the first path.'));

@@ -103,7 +103,7 @@
   // ---------- funnels list ----------
   function funnels() {
     var q = h('input', { class: 'inp', placeholder: 'Search funnels…', style: { width: '240px' } });
-    var page = shell('Funnels', 'Every funnel you have built', [q, h('button', { class: 'btn', onclick: importFunnel }, '⇪ Import funnel'), h('a', { class: 'btn pri', href: '#/new' }, '+ New funnel')], h('div', { class: 'empty' }, 'Loading…'));
+    var page = shell('Funnels', 'Every funnel you have built', [q, h('button', { class: 'btn', onclick: importFunnel }, '⇪ Import funnel'), h('button', { class: 'btn', onclick: aiWriter }, '✨ Write with AI'), h('a', { class: 'btn pri', href: '#/new' }, '+ New funnel')], h('div', { class: 'empty' }, 'Loading…'));
     api('GET', '/funnels').then(function (r) {
       function draw() {
         page.innerHTML = '';
@@ -140,7 +140,7 @@
 
   // ---------- format gallery ----------
   function formats() {
-    var page = shell('Funnel formats', 'Start from a proven, multi-step funnel. Everything is editable afterwards.', [], h('div', { class: 'empty' }, 'Loading…'));
+    var page = shell('Funnel formats', 'Start from a proven, multi-step funnel. Everything is editable afterwards.', [h('button', { class: 'btn pri', onclick: aiWriter }, '✨ Write one with AI')], h('div', { class: 'empty' }, 'Loading…'));
     api('GET', '/formats').then(function (r) {
       var cat = 'All', cats = ['All'];
       r.formats.forEach(function (f) { if (cats.indexOf(f.category) < 0) cats.push(f.category); });
@@ -410,6 +410,50 @@
       h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h3', null, 'Signed in as')), h('div', { class: 'card-b' }, h('p', { style: { marginTop: 0 } }, h('b', null, me.name || me.email), h('br'), h('span', { class: 'muted' }, me.email)),
         h('p', { class: 'muted small' }, 'Public funnels are served at ', h('code', null, location.origin + '/f/<funnel>/<step>'), '. Put the app behind your own domain with any reverse proxy (Caddy, Nginx, Cloudflare).'),
         h('button', { class: 'btn', onclick: logout }, 'Sign out')))));
+    // AI page writer
+    var aiCard = h('div', { class: 'card', style: { marginTop: '16px' } }, h('div', { class: 'card-h' }, h('h3', null, '✨ AI page writer')), h('div', { class: 'card-b' }, 'Loading…'));
+    page.appendChild(aiCard);
+    api('GET', '/ai/settings').then(function (st) {
+      var key = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: st.hasKey ? 'Saved (' + st.keyHint + '). Paste a new key to replace it.' : 'sk-ant-…' });
+      var model = h('select', { class: 'inp' }, st.models.map(function (m) { return h('option', { value: m.id }, m.name); })); model.value = st.model;
+      var b = aiCard.querySelector('.card-b'); b.innerHTML = '';
+      b.appendChild(h('p', { class: 'muted', style: { marginTop: 0 } }, 'Describe a funnel in plain words and Claude writes the pages, copy, paths and tags as a draft for you to review. You pay Anthropic per use: roughly US$0.10–0.20 per funnel on Opus. Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'), '.'));
+      b.appendChild(h('div', { class: 'grid g2' }, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Anthropic API key'), key, h('div', { class: 'help' }, 'Stored on your FunnelForge server only. Never shown again in full.')),
+        h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Model'), model)));
+      b.appendChild(h('div', { class: 'row' },
+        h('button', { class: 'btn pri', onclick: function () {
+          var body = { model: model.value }; if (key.value.trim()) body.apiKey = key.value.trim();
+          api('PUT', '/ai/settings', body).then(function () { key.value = ''; UI.toast('AI settings saved'); settings(); }).catch(function (e) { UI.toast(e.message, true); });
+        } }, 'Save'),
+        st.hasKey && st.keyHint.indexOf('…') === 0 ? h('button', { class: 'btn ghost danger', onclick: function () { api('PUT', '/ai/settings', { apiKey: '' }).then(function () { UI.toast('Key removed'); settings(); }); } }, 'Remove key') : null));
+    }).catch(fail(aiCard));
+  }
+
+  // ---------- AI funnel writer ----------
+  function aiWriter() {
+    Promise.all([api('GET', '/ai/settings'), api('GET', '/formats')]).then(function (rs) {
+      var st = rs[0], styles = rs[1].styles || [];
+      if (!st.hasKey) {
+        return UI.modal('✨ Write a funnel with AI', h('p', { style: { margin: 0 } }, 'Add your Anthropic API key in Settings first. It takes a minute, and you pay Anthropic only for what you use (cents per funnel).'), {
+          actions: [{ label: 'Cancel' }, { label: 'Open Settings', cls: 'pri', onClick: function (close) { close(); location.hash = '#/settings'; } }] });
+      }
+      var brief = h('textarea', { class: 'inp', rows: 9, placeholder: 'Example: A webinar funnel called "Rocky at 50: Going the Distance" for fans of the Rocky films. Registration, waiting room, live room, late and replay pages. Offers: two ebooks at $12.99 each on Amazon, a bundle of both books plus 5 bonuses for $19.99 on Payhip, and a free chapter for people not ready to buy. Tag live viewers, late arrivals and replay viewers separately. Warm, cinematic, determined tone.' });
+      var style = h('select', { class: 'inp' }, h('option', { value: '' }, 'Let the AI choose colours'), styles.map(function (x) { return h('option', { value: x.id }, x.name); }));
+      var model = h('select', { class: 'inp' }, st.models.map(function (m) { return h('option', { value: m.id }, m.name); })); model.value = st.model;
+      var status = h('div', { class: 'help' }, 'Include who it is for, what you offer (prices, links), the pages you want and the tone. Everything comes back as a draft: nothing is published.');
+      var m = UI.modal('✨ Write a funnel with AI', h('div', null, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Describe your funnel'), brief),
+        h('div', { class: 'grid g2' }, h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Style'), style), h('div', { class: 'fld' }, h('label', { class: 'lbl' }, 'Model'), model)), status), {
+        wide: true,
+        actions: [{ label: 'Cancel' }, { label: '✨ Write my funnel', cls: 'pri', onClick: function () {
+          var btn = m.el.querySelector('.modal-f .pri'); btn.disabled = true; btn.textContent = 'Writing… (about a minute)';
+          status.textContent = 'Claude is planning the pages, writing the copy and wiring up the paths…';
+          api('POST', '/ai/funnel', { brief: brief.value, style: style.value || undefined, model: model.value }).then(function (r) {
+            m.close(); UI.toast('Draft funnel written. Review every page before publishing.'); location.hash = '#/funnels/' + r.funnel.id;
+          }).catch(function (e) { btn.disabled = false; btn.textContent = '✨ Write my funnel'; status.textContent = e.message; UI.toast(e.message, true); });
+          return false;
+        } }]
+      });
+    }).catch(function (e) { UI.toast(e.message, true); });
   }
 
   // ---------- router ----------

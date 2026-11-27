@@ -214,9 +214,12 @@ api.get('/funnels/:id/export', wrap((req, res) => {
 }));
 api.post('/funnels/import', wrap((req, res) => {
   const d = (req.body || {}).data || req.body || {};
-  if (!d.funnel || !Array.isArray(d.steps) || !d.steps.length) throw new HttpError(400, 'This is not a FunnelForge funnel file');
-  const fname = String((req.body || {}).name || d.funnel.name || 'Imported funnel').slice(0, 120);
-  const id = tx(() => {
+  res.json({ funnel: loadFunnel(importFunnelData(d, (req.body || {}).name)) });
+}));
+function importFunnelData(d, nameOverride) {
+  if (!d || !d.funnel || !Array.isArray(d.steps) || !d.steps.length) throw new HttpError(400, 'This is not a FunnelForge funnel file');
+  const fname = String(nameOverride || d.funnel.name || 'Imported funnel').slice(0, 120);
+  return tx(() => {
     const t = now();
     const r = run('INSERT INTO funnels (name,slug,format,status,theme,head_code,body_code,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
       fname, uniqueFunnelSlug(fname), String(d.funnel.format || 'imported').slice(0, 40), 'draft', JSON.stringify({ ...Render.DEFAULT_THEME, ...(d.funnel.theme || {}) }),
@@ -228,6 +231,7 @@ api.post('/funnels/import', wrap((req, res) => {
       seen.add(slug);
       const blocks = (Array.isArray(s.blocks) ? s.blocks : []).filter(b => b && Render.BLOCKS[b.type]).map(b => ({ id: Render.uid(), type: b.type, props: b.props || {}, style: b.style || {} }));
       const settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
+      if (Array.isArray(s.paths) && !Array.isArray(settings.paths)) settings.paths = s.paths;
       run('INSERT INTO steps (funnel_id,position,name,slug,type,blocks,settings,updated_at) VALUES (?,?,?,?,?,?,?,?)',
         r.lastInsertRowid, i, String(s.name || 'Page ' + (i + 1)).slice(0, 120), slug, String(s.type || 'custom').slice(0, 30), JSON.stringify(blocks), JSON.stringify(settings), t);
     });
@@ -237,7 +241,47 @@ api.post('/funnels/import', wrap((req, res) => {
     });
     return r.lastInsertRowid;
   });
-  res.json({ funnel: loadFunnel(id) });
+}
+
+// ---------- AI page writer ----------
+const AI = require('./ai');
+const setting = k => (get('SELECT value FROM settings WHERE key=?', k) || {}).value || '';
+const setSetting = (k, v) => run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v);
+api.get('/ai/settings', (req, res) => {
+  const key = setting('anthropic_api_key');
+  res.json({ hasKey: !!key || !!process.env.ANTHROPIC_API_KEY, keyHint: key ? '…' + key.slice(-4) : (process.env.ANTHROPIC_API_KEY ? 'from server environment' : ''),
+    model: setting('ai_model') || AI.MODELS[0].id, models: AI.MODELS });
+});
+api.put('/ai/settings', wrap((req, res) => {
+  const b = req.body || {};
+  if (b.apiKey !== undefined) {
+    const k = String(b.apiKey || '').trim();
+    if (k && !/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)) throw new HttpError(400, 'That does not look like an Anthropic API key (it starts with sk-ant-)');
+    setSetting('anthropic_api_key', k);
+  }
+  if (b.model && AI.MODELS.some(m => m.id === b.model)) setSetting('ai_model', b.model);
+  res.json({ ok: true });
+}));
+api.post('/ai/funnel', wrap(async (req, res) => {
+  const b = req.body || {};
+  const brief = String(b.brief || '').trim();
+  if (brief.length < 20) throw new HttpError(400, 'Describe your funnel in a sentence or two (who it is for, what you offer, what visitors should do).');
+  const apiKey = setting('anthropic_api_key');
+  if (!apiKey && !process.env.ANTHROPIC_API_KEY && !app.locals.aiClient) throw new HttpError(400, 'Add your Anthropic API key in Settings first.');
+  if (!rateLimit('ai:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Too many AI requests this hour.');
+  let result;
+  try {
+    result = await AI.writeFunnel({ brief, model: b.model || setting('ai_model'), apiKey, client: app.locals.aiClient });
+  } catch (e) {
+    if (e.status === 401) throw new HttpError(400, 'Anthropic rejected the API key. Check it in Settings.');
+    if (e.status === 429) throw new HttpError(429, 'Anthropic rate limit reached. Try again in a minute.');
+    if (e instanceof HttpError || (e.status && e.status < 500 && e.message)) throw new HttpError(e.status || 400, e.message);
+    console.error('[ai]', e); throw new HttpError(502, 'The AI service did not respond. Please try again.');
+  }
+  const styleTheme = (Render.STYLES.find(x => x.id === b.style) || {}).theme;
+  if (styleTheme) result.data.funnel.theme = { ...result.data.funnel.theme, ...styleTheme };
+  const id = importFunnelData(result.data);
+  res.json({ funnel: loadFunnel(id), usage: result.usage, model: result.model });
 }));
 
 // steps
@@ -502,6 +546,42 @@ app.post('/api/public/event', (req, res) => {
   res.status(204).end();
 });
 
+// Run a path's actions (tag, status, webhook) for a lead. Returns the updated lead.
+function runPathActions(leadId, path, s) {
+  const hooks = [];
+  if (path && Array.isArray(path.actions)) {
+    for (const a of path.actions) {
+      if (a.type === 'tag' && a.value) {
+        const cur = get('SELECT tags FROM leads WHERE id=?', leadId).tags || '';
+        const set = new Set(cur.split(',').map(x => x.trim()).filter(Boolean)); a.value.split(',').forEach(x => x.trim() && set.add(x.trim()));
+        run('UPDATE leads SET tags=?, updated_at=? WHERE id=?', [...set].join(', '), now(), leadId);
+      } else if (a.type === 'status' && ['new', 'contacted', 'qualified', 'won', 'lost'].includes(a.value)) {
+        run('UPDATE leads SET status=?, updated_at=? WHERE id=?', a.value, now(), leadId);
+      } else if (a.type === 'webhook' && /^https?:\/\//.test(a.value)) hooks.push(a.value);
+    }
+  }
+  const lead = hydrateLead(get('SELECT * FROM leads WHERE id=?', leadId));
+  for (const url of hooks) {
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ event: 'path.action', funnel: { id: s.funnel_id, name: s.funnel_name }, path: path.name, lead }) })
+      .catch(e => console.warn('[path webhook] failed', e.message));
+  }
+  return lead;
+}
+
+// A visitor clicked a button that sends them down a path (e.g. a webinar offer): run that path's actions on their lead
+app.post('/api/public/path', (req, res) => {
+  cors(res);
+  const b = req.body || {};
+  if (!rateLimit('path:' + req.ip, 300, 3600e3)) return res.status(204).end();
+  const s = get('SELECT s.id, s.funnel_id, s.settings, f.name funnel_name FROM steps s JOIN funnels f ON f.id=s.funnel_id WHERE s.id=? AND s.funnel_id=?', +b.stepId, +b.funnelId);
+  const vid = String(b.visitorId || '').slice(0, 64);
+  const lead = s && vid ? get('SELECT id FROM leads WHERE funnel_id=? AND visitor_id=? ORDER BY id DESC LIMIT 1', s.funnel_id, vid) : null;
+  const path = s && (J(s.settings, {}).paths || [])[+b.pathIndex || 0];
+  if (lead && path) runPathActions(lead.id, path, s);
+  res.status(204).end();
+});
+
 app.post('/api/public/lead', wrap(async (req, res) => {
   cors(res);
   const b = req.body || {};
@@ -535,24 +615,7 @@ app.post('/api/public/lead', wrap(async (req, res) => {
   run('INSERT INTO events (funnel_id,step_id,visitor_id,type,day,created_at) VALUES (?,?,?,?,?,?)', s.funnel_id, s.id, vid, 'submit', t.slice(0, 10), t);
   // path actions (Funnelr-style "after opt-in" actions)
   const path = (J(s.settings, {}).paths || [])[+b.pathIndex || 0];
-  const hooks = [];
-  if (path && Array.isArray(path.actions)) {
-    for (const a of path.actions) {
-      if (a.type === 'tag' && a.value) {
-        const cur = get('SELECT tags FROM leads WHERE id=?', id).tags;
-        const set = new Set(cur.split(',').map(x => x.trim()).filter(Boolean)); a.value.split(',').forEach(x => x.trim() && set.add(x.trim()));
-        run('UPDATE leads SET tags=? WHERE id=?', [...set].join(', '), id);
-      } else if (a.type === 'status' && ['new', 'contacted', 'qualified', 'won', 'lost'].includes(a.value)) {
-        run('UPDATE leads SET status=? WHERE id=?', a.value, id);
-      } else if (a.type === 'webhook' && /^https?:\/\//.test(a.value)) hooks.push(a.value);
-    }
-  }
-  const lead = hydrateLead(get('SELECT * FROM leads WHERE id=?', id));
-  for (const url of hooks) {
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
-      body: JSON.stringify({ event: 'path.action', funnel: { id: s.funnel_id, name: s.funnel_name }, path: path.name, lead }) })
-      .catch(e => console.warn('[path webhook] failed', e.message));
-  }
+  const lead = runPathActions(id, path, s);
   if (s.webhook_url && /^https?:\/\//.test(s.webhook_url)) {
     fetch(s.webhook_url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
       body: JSON.stringify({ event: existing ? 'lead.updated' : 'lead.created', funnel: { id: s.funnel_id, name: s.funnel_name }, lead }) })

@@ -67,7 +67,12 @@
     var dest = phase === 'ended' ? (C.room.late || C.room.replay) : C.room[phase];
     if (C.preview && !qs.get('phase')) {
       document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99;background:#111;color:#fff;font:600 12px system-ui;padding:6px 12px;border-radius:8px;opacity:.9">Webinar room · right now visitors would see: ' + phase + (dest && phase !== 'live' ? ' (redirected)' : '') + '</div>');
-    } else if (phase !== 'live' && dest) { location.replace(dest); return; }
+    } else if (phase !== 'live' && dest) {
+      // run the path's actions (e.g. tag "late" or "replay") for visitors who already opted in
+      var pi = (C.roomPath || {})[phase === 'ended' ? (C.room.late ? 'late' : 'replay') : phase];
+      if (pi != null && !C.preview) post('/api/public/path', { funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, pathIndex: pi }, true);
+      if (dest !== '#end') { location.replace(dest); return; }
+    }
   }
 
   track('view', { path: location.pathname });
@@ -76,6 +81,7 @@
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[data-track]');
     if (a) track('click', { href: a.getAttribute('href') });
+    if (a && a.dataset.path != null && !C.preview) post('/api/public/path', { funnelId: C.funnelId, stepId: C.stepId, visitorId: vid, pathIndex: +a.dataset.path }, true);
   });
 
   // forms

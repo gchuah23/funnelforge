@@ -100,6 +100,15 @@ test('webinar journey: room routing, schedule, styles, export and import', async
   assert.equal(R.webinarPhase(w, st, st - 1), 'waiting'); assert.equal(R.webinarPhase(w, st, st + 60e3), 'live');
   assert.equal(R.webinarPhase(w, st, st + 30 * 60e3), 'late'); assert.equal(R.webinarPhase(w, st, st + 3 * 3600e3), 'replay');
   assert.equal(R.webinarPhase(w, st, st + 60 * 3600e3), 'ended');
+  // clicking an offer button (path 0) tags a registered visitor
+  const reg = f.steps.find(s => s.slug === 'register');
+  const save3 = cookie; cookie = '';
+  await call('POST', '/api/public/lead', { funnelId: f.id, stepId: reg.id, visitorId: 'w1', data: { name: 'W', email: 'w1@x.io' } });
+  assert.match(html, /data-path="0"/);
+  await call('POST', '/api/public/path', { funnelId: f.id, stepId: room.id, visitorId: 'w1', pathIndex: 0 });
+  cookie = save3;
+  const wl = (await call('GET', '/api/leads?q=w1@x.io')).body.leads[0];
+  assert.match(wl.tags, /webinar-registered/); assert.match(wl.tags, /webinar-attended/);
   // export → import round trip
   const exp = await (await fetch(base + '/api/funnels/' + f.id + '/export', { headers: { cookie } })).json();
   assert.equal(exp.funnelforge, 1); assert.equal(exp.steps.length, f.steps.length);
@@ -110,4 +119,32 @@ test('webinar journey: room routing, schedule, styles, export and import', async
   assert.equal(imp.body.funnel.steps[0].settings.paths[0].target, null, 'dangling path dropped');
   assert.equal(imp.body.funnel.steps.find(s => s.slug === 'live').settings.webinar.mode, 'fixed');
   assert.equal((await call('POST', '/api/funnels/import', { data: { nope: 1 } })).status, 400);
+});
+
+test('AI page writer: settings, validation, and a mocked Claude response becomes a draft funnel', async () => {
+  assert.equal((await call('GET', '/api/ai/settings')).body.hasKey, !!process.env.ANTHROPIC_API_KEY);
+  assert.equal((await call('PUT', '/api/ai/settings', { apiKey: 'nope' })).status, 400);
+  assert.equal((await call('POST', '/api/ai/funnel', { brief: 'short' })).status, 400);
+  const fake = {
+    name: 'Book webinar', theme: { primary: '#b91c1c', bg: '#ffffff', text: '#111111', muted: '#555555', surface: '#f5f5f5', font: 'Inter', headingFont: 'Montserrat' },
+    steps: [
+      { name: 'Register', slug: 'register', type: 'webinar', webinar_room: false, blocks: [{ type: 'hero', props_json: '{"headline":"Hi","buttonText":""}', dark: true }, { type: 'form', props_json: '{}', dark: false }, { type: 'bogus', props_json: '{}', dark: false }],
+        paths: [{ name: 'Registered', target: 'room', role: '', tags: 'registered' }] },
+      { name: 'Room', slug: 'room', type: 'webinar', webinar_room: true, blocks: [{ type: 'embed', props_json: 'not json', dark: false }],
+        paths: [{ name: 'Offer', target: 'nowhere', role: '', tags: 'buyer' }, { name: 'Late', target: 'register', role: 'late', tags: '' }] }
+    ]
+  };
+  let sent;
+  app.locals.aiClient = { beta: { messages: { stream: (req) => { sent = req; return { finalMessage: async () => ({ stop_reason: 'end_turn', model: req.model, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(fake) }] }) }; } } } };
+  const r = await call('POST', '/api/ai/funnel', { brief: 'A webinar funnel that sells my two books to Rocky fans.', style: 'night' });
+  delete app.locals.aiClient;
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(sent.model, 'claude-opus-5-5'); assert.equal(sent.output_config.format.type, 'json_schema'); assert.equal(sent.fallbacks, 'default');
+  const f = r.body.funnel;
+  assert.equal(f.status, 'draft'); assert.equal(f.theme.primary, '#22d3ee', 'chosen style wins');
+  assert.equal(f.steps[0].blocks.length, 2, 'unknown block dropped'); assert.equal(f.steps[0].blocks[0].props.headline, 'Hi');
+  assert.equal(f.steps[0].settings.paths[0].actions[0].value, 'registered');
+  const room = f.steps[1];
+  assert.ok(room.settings.webinar); assert.equal(room.settings.paths[0].target, null, 'unknown target ends funnel');
+  assert.equal(room.settings.paths[1].role, 'late');
 });
