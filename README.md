@@ -151,3 +151,10 @@ node scripts/export-static.js my-funnel.funnel.json site --form=leads
 This writes a folder you can drag onto Netlify (app.netlify.com/drop). All pages, pictures, countdowns, quizzes and the webinar room's waiting/live/late/replay routing work without a server. Because there is no database, lead forms go to Netlify Forms (form name `leads`, or whatever you pass with `--form`). Analytics, path tags and webhooks need the full FunnelForge server.
 
 The builder itself is a Node app with a database, so it needs a Node host with a persistent disk (or your own computer), not static hosting.
+
+## Host the builder on Railway
+
+1. Push this repo to GitHub, then in Railway choose **New project → Deploy from GitHub repo**. The included `Dockerfile` is used automatically.
+2. Add a **Volume** to the service mounted at `/data`. Funnels, leads and uploaded pictures live there, so they survive redeploys.
+3. Under **Settings → Networking**, click **Generate domain**. Open `https://<your-domain>/admin/` and create your admin account.
+4. Optional: set `ANTHROPIC_API_KEY` under **Variables** for the AI writer (or add it later in FunnelForge's Settings).
