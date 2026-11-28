@@ -666,6 +666,10 @@
     if (s.textColor) css += 'color:' + s.textColor + ';--tx:' + s.textColor + ';--mu:color-mix(in srgb,' + s.textColor + ' 72%,transparent);';
     var cls = 'frb frb-' + b.type + (s.hideMobile ? ' hide-m' : '') + (s.hideDesktop ? ' hide-d' : '');
     var attrs = ctx.mode === 'edit' ? ' data-block-id="' + esc(b.id) + '"' : ' id="' + esc(b.id) + '"';
+    // timed reveal (live room): hidden until `revealAt` minutes after the webinar starts, optionally for `revealWindow` minutes
+    if (ctx.mode !== 'edit' && s.revealAt != null && s.revealAt !== '') {
+      attrs += ' data-reveal="' + esc(String(+s.revealAt || 0)) + '" data-reveal-window="' + esc(String(+s.revealWindow || 0)) + '" data-reveal-label="' + esc(s.revealLabel || 'Offer ends in') + '"';
+    }
     var inner;
     try { inner = R[b.type](p, ctx, b); } catch (e) { inner = '<div class="fr-ph">Block error: ' + esc(e.message) + '</div>'; }
     return '<section class="' + cls + '"' + attrs + ' style="' + esc(css) + '"><div class="frb-in w-' + esc(s.width || 'normal') + ' a-' + esc(s.align || 'center') + '">' + inner + '</div></section>';

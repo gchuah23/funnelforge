@@ -86,6 +86,36 @@
     }
   }
 
+  // timed reveal: blocks marked data-reveal appear at a set minute of the webinar, with an optional countdown
+  (function revealBlocks() {
+    var els = [].slice.call(document.querySelectorAll('[data-reveal]'));
+    if (!els.length || C.preview || !C.webinar) return;
+    var start = webinarStart();
+    if (start == null) return;
+    els.forEach(function (el) { el.style.display = 'none'; });
+    function tick() {
+      var now = Date.now();
+      els.forEach(function (el) {
+        var at = (+el.dataset.reveal || 0) * 60000, win = (+el.dataset.revealWindow || 0) * 60000;
+        var on = now >= start + at && (!win || now < start + at + win);
+        el.style.display = on ? '' : 'none';
+        if (on && win) {
+          var cd = el.querySelector('.fr-rv-cd');
+          if (!cd) {
+            cd = document.createElement('div');
+            cd.className = 'fr-rv-cd';
+            cd.style.cssText = 'text-align:center;font:600 14px system-ui,sans-serif;color:#d4a537;margin:0 0 12px;letter-spacing:.5px';
+            el.insertBefore(cd, el.firstChild);
+          }
+          var left = Math.max(0, start + at + win - now), mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
+          cd.textContent = el.dataset.revealLabel + ' ' + mm + ':' + ('0' + ss).slice(-2);
+        }
+      });
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+
   track('view', { path: location.pathname });
 
   // button clicks that advance the funnel count as conversions on this step
