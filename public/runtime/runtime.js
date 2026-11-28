@@ -63,11 +63,14 @@
       if (t.getTime() < d.getTime()) t.setDate(t.getDate() + 1);
       return t.getTime();
     }
-    return reg + (+w.delayMinutes || 15) * m;
+    var dm = (w.delayMinutes === '' || w.delayMinutes == null) ? 15 : +w.delayMinutes;
+    return reg + dm * m;
   }
   function webinarPhase(start, now) {
     var w = C.webinar, m = 60000;
     if (start == null) return 'live';
+    // evergreen: everyone watches whenever they like after they register, so there is no late or replay phase
+    if (w.mode === 'evergreen') return now < start ? 'waiting' : 'live';
     var lateAt = start + (+w.lateCutoffMinutes || 15) * m, replayAt = start + (+w.replayAfterMinutes || 120) * m, endAt = replayAt + (+w.replayHours || 48) * 3600000;
     return now < start ? 'waiting' : now < lateAt ? 'live' : now < replayAt ? 'late' : now < endAt ? 'replay' : 'ended';
   }
