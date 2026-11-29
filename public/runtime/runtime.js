@@ -21,8 +21,13 @@
     if (C.staticForm) return path === '/api/public/lead' ? staticLead(body) : Promise.resolve({});
     var url = (C.api || '') + path, data = JSON.stringify(body);
     if (beacon && navigator.sendBeacon) { navigator.sendBeacon(url, new Blob([data], { type: 'application/json' })); return Promise.resolve(); }
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Request failed'); return j; }); });
+    // time out, so a slow or dropped connection never leaves the button stuck on "Sending…"
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null;
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true, signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Request failed'); return j; }); })
+      .catch(function (x) { throw new Error(x && x.name === 'AbortError' ? 'The connection timed out. Please try again.' : (x && x.message) || 'Something went wrong. Please try again.'); })
+      .finally(function () { if (timer) clearTimeout(timer); });
   }
   // static export (e.g. Netlify): send the lead to the host's form handler instead of the FunnelForge API
   function staticLead(body) {
@@ -212,6 +217,7 @@
       var d = Math.max(0, end - Date.now()), t = Math.floor(d / 1000);
       var u = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: t % 60 };
       Object.keys(u).forEach(function (k) { var b = el.querySelector('[data-u=' + k + ']'); if (b) b.textContent = pad(u[k]); });
+      if (d <= 0 && el.dataset.mode === 'webinar' && C.webinar && C.webinar.mode === 'evergreen') { clearInterval(iv); el.remove(); return; } // evergreen: no 'next presentation' to count down to
       if (d <= 0) { clearInterval(iv); if (el.dataset.go && !C.preview) return go(el.dataset.go); if (el.dataset.expired) { el.outerHTML = '<div class="fr-msg" style="background:#fef2f2;color:#991b1b">' + el.dataset.expired.replace(/</g, '&lt;') + '</div>'; } }
     }
     var iv = setInterval(tick, 1000); tick();
